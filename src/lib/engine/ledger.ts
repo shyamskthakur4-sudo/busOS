@@ -250,3 +250,127 @@ export async function rechargeUserWallet(
     },
   );
 }
+
+/**
+ * Atomically posts a CREDIT refund entry (and balanced DEBIT payout entry for direct
+ * cash/UPI/card counter bookings) inside an active PostgreSQL cancellation transaction.
+ *
+ * Canonical lock order invariant: callers MUST already hold `trips` and `bookings`
+ * locks BEFORE calling this function, which acquires `SELECT ... FROM users ... FOR UPDATE`.
+ */
+export async function applyBookingRefundLedgerPosting(
+  client: PoolClient,
+  params: {
+    operatorId: string;
+    userId: string;
+    bookingId: string;
+    pnr: string;
+    cancelSequence: number;
+    refundMinor: number;
+    description: string;
+  },
+): Promise<{ entries: LedgerEntryRecord[]; walletBalanceAfter: string }> {
+  const {
+    operatorId,
+    userId,
+    bookingId,
+    pnr,
+    cancelSequence,
+    refundMinor,
+    description,
+  } = params;
+
+  const userRes = await client.query<DbUserWalletRow>(
+    `SELECT id, role, wallet_balance::text, credit_limit::text, commission_pct::text, is_active
+     FROM users
+     WHERE id = $1 AND operator_id = $2
+     FOR UPDATE`,
+    [userId, operatorId],
+  );
+
+  const user = userRes.rows[0];
+  if (!user) {
+    throw new UserNotFoundError(userId);
+  }
+
+  const currentBalanceMinor = toMinorUnits(user.wallet_balance);
+  if (refundMinor <= 0) {
+    return {
+      entries: [],
+      walletBalanceAfter: fromMinorUnits(currentBalanceMinor),
+    };
+  }
+
+  const receiptCheckRes = await client.query<{ has_receipt: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM ledger_entries
+       WHERE operator_id = $1
+         AND booking_id = $2
+         AND reference_id = $3
+         AND type = 'CREDIT'
+     ) AS has_receipt`,
+    [operatorId, bookingId, `${pnr}:RECEIPT`],
+  );
+  const hasDirectReceipt = Boolean(receiptCheckRes.rows[0]?.has_receipt);
+  const refundAmountStr = fromMinorUnits(refundMinor);
+  const creditRef = `${pnr}:CANCEL:${cancelSequence}`;
+
+  if (!hasDirectReceipt) {
+    // Wallet-backed booking (AGENT / WALLET): credit refund directly back into wallet
+    const balanceAfterStr = fromMinorUnits(currentBalanceMinor + refundMinor);
+
+    await client.query(
+      `UPDATE users
+       SET wallet_balance = $1::numeric
+       WHERE id = $2 AND operator_id = $3`,
+      [balanceAfterStr, userId, operatorId],
+    );
+
+    const creditRes = await client.query<DbLedgerRow>(
+      `INSERT INTO ledger_entries (
+        operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
+      ) VALUES ($1, $2, $3, $4, 'CREDIT', $5::numeric, $6::numeric, $7)
+      RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
+      [operatorId, userId, bookingId, creditRef, refundAmountStr, balanceAfterStr, description],
+    );
+
+    return {
+      entries: [mapLedgerRow(creditRes.rows[0])],
+      walletBalanceAfter: balanceAfterStr,
+    };
+  }
+
+  // Counter / direct receipt booking: balanced CREDIT refund entry + DEBIT payout reversal
+  const creditBalanceStr = fromMinorUnits(currentBalanceMinor + refundMinor);
+  const settledBalanceStr = fromMinorUnits(currentBalanceMinor);
+
+  const creditRes = await client.query<DbLedgerRow>(
+    `INSERT INTO ledger_entries (
+      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
+    ) VALUES ($1, $2, $3, $4, 'CREDIT', $5::numeric, $6::numeric, $7)
+    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
+    [operatorId, userId, bookingId, creditRef, refundAmountStr, creditBalanceStr, description],
+  );
+
+  const payoutRes = await client.query<DbLedgerRow>(
+    `INSERT INTO ledger_entries (
+      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
+    ) VALUES ($1, $2, $3, $4, 'DEBIT', $5::numeric, $6::numeric, $7)
+    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
+    [
+      operatorId,
+      userId,
+      bookingId,
+      `${pnr}:REFUND_PAYOUT:${cancelSequence}`,
+      refundAmountStr,
+      settledBalanceStr,
+      `Direct counter refund payout for ${description}`,
+    ],
+  );
+
+  return {
+    entries: [mapLedgerRow(creditRes.rows[0]), mapLedgerRow(payoutRes.rows[0])],
+    walletBalanceAfter: settledBalanceStr,
+  };
+}

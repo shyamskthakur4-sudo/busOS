@@ -4,6 +4,8 @@ import type { UserRole } from '@/lib/engine/types';
 import {
   getOperatorById,
   listOperatorsDirectory,
+  resolveActingOperatorUser,
+  type ActingOperatorUser,
   type OperatorRecord,
 } from '@/lib/services/operators';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -18,7 +20,8 @@ export type TenantSessionState =
       operator: OperatorRecord;
       availableOperators: OperatorRecord[];
       canSwitchOperator: boolean;
-      userId?: string;
+      userId: string;
+      actingUser: ActingOperatorUser;
       userRole: UserRole;
     }
   | {
@@ -126,14 +129,21 @@ export async function resolveTenantSession(): Promise<TenantSessionState> {
       if (!operator) {
         return { status: 'unauthenticated' };
       }
+      const effectiveRole = authRole ?? 'OPERATOR_ADMIN';
+      const actingUser = await resolveActingOperatorUser({
+        operatorId: operator.id,
+        preferredUserId: authUserId,
+        userRole: effectiveRole,
+      });
       return {
         status: 'ready',
         operatorId: operator.id,
         operator,
         availableOperators: [operator],
         canSwitchOperator: false,
-        userId: authUserId,
-        userRole: authRole ?? 'OPERATOR_ADMIN',
+        userId: actingUser.id,
+        actingUser,
+        userRole: effectiveRole,
       };
     }
 
@@ -158,14 +168,23 @@ export async function resolveTenantSession(): Promise<TenantSessionState> {
       return { status: 'no_operators', availableOperators };
     }
 
+    const effectiveRole =
+      authRole === 'SUPER_ADMIN' ? 'OPERATOR_ADMIN' : (authRole ?? 'OPERATOR_ADMIN');
+    const actingUser = await resolveActingOperatorUser({
+      operatorId: verifiedOperator.id,
+      preferredUserId: authUserId,
+      userRole: effectiveRole,
+    });
+
     return {
       status: 'ready',
       operatorId: verifiedOperator.id,
       operator: verifiedOperator,
       availableOperators,
       canSwitchOperator: true,
-      userId: authUserId,
-      userRole: authRole === 'SUPER_ADMIN' ? 'OPERATOR_ADMIN' : (authRole ?? 'OPERATOR_ADMIN'),
+      userId: actingUser.id,
+      actingUser,
+      userRole: effectiveRole,
     };
   } catch (err: unknown) {
     const message =

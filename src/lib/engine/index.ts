@@ -6,3 +6,4 @@ export * from './availability';
 export * from './locking';
 export * from './ledger';
 export * from './booking';
+export * from './booking-management';

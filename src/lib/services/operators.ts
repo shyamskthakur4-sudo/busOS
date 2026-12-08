@@ -1,9 +1,15 @@
 import type { Pool } from 'pg';
 import { getPool, withTenantTransaction } from '@/db';
 import { ValidationError } from '@/lib/engine/errors';
-import type { OperatorSettings } from '@/lib/engine/types';
+import type { OperatorSettings, UserRole } from '@/lib/engine/types';
 import { createOperatorSchema, uuidSchema, type CreateOperatorInput } from '@/lib/validation';
 import { DuplicateOperatorSlugError } from './errors';
+
+export interface ActingOperatorUser {
+  id: string;
+  fullName: string;
+  role: UserRole;
+}
 
 export interface OperatorRecord {
   id: string;
@@ -140,6 +146,123 @@ export async function createOperatorTenant(
         }
         throw err;
       }
+    },
+  );
+}
+
+/**
+ * Resolves an active staff user inside the operator's tenant RLS boundary
+ * (COUNTER_CLERK -> BRANCH_MANAGER -> OPERATOR_ADMIN), provisioning a default
+ * COUNTER_CLERK row if a legacy operator has no active staff users yet.
+ */
+export async function resolveActingOperatorUser(
+  context: {
+    operatorId: string;
+    preferredUserId?: string;
+    userRole?: UserRole;
+  },
+  pool: Pool = getPool(),
+): Promise<ActingOperatorUser> {
+  const opParsed = uuidSchema.safeParse(context.operatorId);
+  if (!opParsed.success) {
+    throw new ValidationError('Invalid operatorId UUID');
+  }
+
+  const preferredParsed = context.preferredUserId
+    ? uuidSchema.safeParse(context.preferredUserId)
+    : null;
+  const preferredId =
+    preferredParsed?.success ? preferredParsed.data : '00000000-0000-0000-0000-000000000000';
+
+  const existing = await withTenantTransaction(
+    pool,
+    {
+      operatorId: opParsed.data,
+      userId: preferredParsed?.success ? preferredParsed.data : undefined,
+      userRole: context.userRole ?? 'OPERATOR_ADMIN',
+      readOnly: true,
+    },
+    async (client) => {
+      const res = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `SELECT id, full_name, role
+         FROM users
+         WHERE operator_id = $1
+           AND is_active = true
+           AND (
+             id = $2::uuid
+             OR role IN ('COUNTER_CLERK', 'BRANCH_MANAGER', 'OPERATOR_ADMIN')
+           )
+         ORDER BY
+           CASE
+             WHEN id = $2::uuid THEN 0
+             WHEN role = 'COUNTER_CLERK' THEN 1
+             WHEN role = 'BRANCH_MANAGER' THEN 2
+             WHEN role = 'OPERATOR_ADMIN' THEN 3
+             ELSE 4
+           END,
+           created_at ASC
+         LIMIT 1`,
+        [opParsed.data, preferredId],
+      );
+      return res.rows[0] ?? null;
+    },
+  );
+
+  if (existing) {
+    return {
+      id: existing.id,
+      fullName: existing.full_name,
+      role: existing.role,
+    };
+  }
+
+  return withTenantTransaction(
+    pool,
+    {
+      operatorId: opParsed.data,
+      userRole: context.userRole ?? 'OPERATOR_ADMIN',
+    },
+    async (client) => {
+      const retryRes = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `SELECT id, full_name, role
+         FROM users
+         WHERE operator_id = $1 AND is_active = true
+         ORDER BY created_at ASC
+         LIMIT 1`,
+        [opParsed.data],
+      );
+      if (retryRes.rows[0]) {
+        return {
+          id: retryRes.rows[0].id,
+          fullName: retryRes.rows[0].full_name,
+          role: retryRes.rows[0].role,
+        };
+      }
+
+      const inserted = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `INSERT INTO users (
+          operator_id, role, full_name, phone, wallet_balance, credit_limit, commission_pct, is_active
+        ) VALUES ($1, 'COUNTER_CLERK', 'Counter Clerk', '9000000000', 0.00, 0.00, 0.00, true)
+        RETURNING id, full_name, role`,
+        [opParsed.data],
+      );
+      return {
+        id: inserted.rows[0].id,
+        fullName: inserted.rows[0].full_name,
+        role: inserted.rows[0].role,
+      };
     },
   );
 }

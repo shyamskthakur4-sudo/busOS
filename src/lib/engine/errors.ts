@@ -123,3 +123,33 @@ export class InsufficientCreditError extends BusOSError {
     );
   }
 }
+
+export class BookingNotFoundError extends BusOSError {
+  constructor(bookingId: string) {
+    super(`Booking ${bookingId} was not found for operator`, 'BOOKING_NOT_FOUND', 404, {
+      bookingId,
+    });
+  }
+}
+
+export class BookingAlreadyCancelledError extends BusOSError {
+  constructor(pnr: string) {
+    super(
+      `Booking ${pnr} is already completely cancelled`,
+      'BOOKING_ALREADY_CANCELLED',
+      409,
+      { pnr },
+    );
+  }
+}
+
+export class SeatAlreadyCancelledError extends BusOSError {
+  constructor(seatCode: string) {
+    super(
+      `Seat ${seatCode} is already cancelled on this booking`,
+      'SEAT_ALREADY_CANCELLED',
+      409,
+      { seatCode },
+    );
+  }
+}

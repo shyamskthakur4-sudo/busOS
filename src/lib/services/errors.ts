@@ -54,3 +54,14 @@ export class DuplicateOperatorSlugError extends BusOSError {
     );
   }
 }
+
+export class RouteInactiveError extends BusOSError {
+  constructor(routeId: string) {
+    super(
+      'Cannot schedule trips for an inactive route. Activate the route first.',
+      'ROUTE_INACTIVE',
+      409,
+      { routeId },
+    );
+  }
+}

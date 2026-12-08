@@ -215,3 +215,54 @@ export interface WalletRechargeInput {
   referenceId: string;
   description: string;
 }
+
+export interface CancelBookingInput {
+  operatorId: string;
+  bookingId: string;
+  seatCodes?: string[];
+  actorUserId: string;
+  actorUserRole?: UserRole;
+  reason?: string;
+}
+
+export interface CancelBookingResult {
+  booking: {
+    id: string;
+    operatorId: string;
+    pnr: string;
+    tripId: string;
+    fromStopIndex: number;
+    toStopIndex: number;
+    bookedByUserId: string;
+    channel: BookingChannel;
+    totalFare: string;
+    gstAmount: string;
+    status: BookingStatus;
+  };
+  cancelledSeatCodes: string[];
+  remainingActiveSeatCodes: string[];
+  refundAmount: string;
+  ledgerEntries: LedgerEntryRecord[];
+  walletBalanceAfter: string;
+}
+
+export interface ShiftBookingSeatInput {
+  operatorId: string;
+  bookingId: string;
+  fromSeatCode: string;
+  toSeatCode: string;
+  actorUserId: string;
+  actorUserRole?: UserRole;
+}
+
+export interface ShiftBookingSeatResult {
+  bookingId: string;
+  pnr: string;
+  tripId: string;
+  fromStopIndex: number;
+  toStopIndex: number;
+  passengerId: string;
+  passengerName: string;
+  fromSeatCode: string;
+  toSeatCode: string;
+}

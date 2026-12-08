@@ -42,10 +42,14 @@ const ROADMAP = [
   {
     phase: 'Phase 2',
     title: 'Coach Layout Builder, Routes & Fare Matrix CRUD',
-    status: 'ACTIVE',
-    href: '/dashboard/layouts',
+    status: 'READY',
   },
-  { phase: 'Phase 3', title: 'Operator POS Booking Screen & Ticketing', status: 'PENDING' },
+  {
+    phase: 'Phase 3',
+    title: 'Trip Scheduler, Operator POS Booking Screen & Ticketing',
+    status: 'ACTIVE',
+    href: '/dashboard/trips',
+  },
   { phase: 'Phase 4', title: 'B2B Agent Credit Portal & Crew Boarding App', status: 'PENDING' },
   { phase: 'Phase 5', title: 'White-Label D2C Storefront & GDS REST API v1', status: 'PENDING' },
 ] as const;
@@ -78,10 +82,10 @@ export default function HomePage() {
           <div className="flex items-center gap-3">
             <Badge variant="available">
               <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              Phase 2 Operations Active
+              Phase 3 POS &amp; Dispatch Active
             </Badge>
             <Button asChild size="sm">
-              <Link href="/dashboard/layouts">
+              <Link href="/dashboard/trips">
                 Operations Dashboard
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>

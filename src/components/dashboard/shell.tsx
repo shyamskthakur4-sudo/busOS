@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bus, Grid3X3, Menu, Route, ShieldCheck, X } from 'lucide-react';
+import { Bus, Grid3X3, Menu, Route, ShieldCheck, Ticket, X } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -24,9 +24,16 @@ const NAV_ITEMS = [
   {
     href: '/dashboard/trips',
     label: 'Trips & Dispatch',
-    description: 'Schedule Overview',
+    description: 'Scheduler & Counter POS',
     icon: Bus,
     matchPrefix: '/dashboard/trips',
+  },
+  {
+    href: '/dashboard/bookings',
+    label: 'Bookings & Refunds',
+    description: 'PNR Search, Cancel & Shift',
+    icon: Ticket,
+    matchPrefix: '/dashboard/bookings',
   },
 ] as const;
 
@@ -153,6 +160,7 @@ export function SidebarStaticFallback() {
         <div className="h-11 rounded-md bg-slate-100" />
         <div className="h-11 rounded-md bg-slate-100" />
         <div className="h-11 rounded-md bg-slate-100" />
+        <div className="h-11 rounded-md bg-slate-100" />
       </div>
     </div>
   );
@@ -167,7 +175,7 @@ export function SidebarFooter() {
           <span>PostgreSQL RLS Active</span>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-500">
-          Phase 2 · Inventory Setup
+          Phase 3 · POS &amp; Dispatch
         </p>
       </div>
       <Link

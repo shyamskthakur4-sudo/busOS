@@ -73,3 +73,39 @@ body {
     outline-offset: 2px;
   }
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media print {
+  body.busos-print-ticket * {
+    visibility: hidden !important;
+  }
+
+  body.busos-print-ticket .busos-ticket-printable,
+  body.busos-print-ticket .busos-ticket-printable * {
+    visibility: visible !important;
+  }
+
+  body.busos-print-ticket .busos-ticket-printable {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 1.5rem !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.busos-print-ticket .busos-no-print {
+    display: none !important;
+  }
+}
