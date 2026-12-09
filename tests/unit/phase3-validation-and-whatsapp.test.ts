@@ -128,6 +128,8 @@ describe('Phase 3 Validation Schemas & Ticket Receipt Helpers', () => {
       channel: 'COUNTER',
       totalFare: '787.50',
       gstAmount: '37.50',
+      netPaidAmount: '787.50',
+      commissionAmount: '0.00',
       refundedAmount: '0.00',
       status: 'CONFIRMED',
       createdAt: new Date('2026-12-07T10:00:00Z'),

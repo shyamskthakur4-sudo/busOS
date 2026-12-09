@@ -199,6 +199,9 @@ export interface ConfirmBookingResult {
     baseFare: string;
     gstAmount: string;
     totalFare: string;
+    commissionPct: string;
+    commissionAmount: string;
+    netPayable: string;
     status: BookingStatus;
     createdAt: Date;
   };
@@ -214,6 +217,17 @@ export interface WalletRechargeInput {
   amount: number;
   referenceId: string;
   description: string;
+}
+
+export interface WalletAdjustmentInput {
+  operatorId: string;
+  userId: string;
+  actorUserRole?: UserRole;
+  type: LedgerEntryType;
+  amount: number;
+  referenceId: string;
+  description: string;
+  requireAgentRole?: boolean;
 }
 
 export interface CancelBookingInput {

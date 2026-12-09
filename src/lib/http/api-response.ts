@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { BusOSError, ValidationError } from '@/lib/engine/errors';
+import type { AgentPortalSessionState } from '@/lib/tenant/agent-session';
 import type { TenantSessionState } from '@/lib/tenant/session';
 
 export type ActionResult<T> =
@@ -61,6 +62,27 @@ export function sessionErrorResponse(session: Exclude<TenantSessionState, { stat
     { error: 'Authentication required', code: 'UNAUTHENTICATED' },
     { status: 401 },
   );
+}
+
+export function agentSessionErrorResponse(
+  session: Exclude<AgentPortalSessionState, { status: 'ready' }>,
+) {
+  if (session.status === 'no_agents') {
+    return NextResponse.json(
+      {
+        error: 'No active B2B agent accounts exist for this operator yet',
+        code: 'NO_ACTIVE_AGENTS',
+      },
+      { status: 404 },
+    );
+  }
+  if (session.status === 'forbidden') {
+    return NextResponse.json(
+      { error: session.reason, code: 'FORBIDDEN_ROLE' },
+      { status: 403 },
+    );
+  }
+  return sessionErrorResponse(session);
 }
 
 export function apiErrorResponse(err: unknown) {

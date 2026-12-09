@@ -183,7 +183,18 @@ export async function cancelBooking(
       );
       const isFullRemainingCancel = remainingActivePassengers.length === 0;
 
-      // 2. Compute exact refund amount based on fare weights & prior refunds
+      // 2. Compute exact refund amount based on original net ledger debit, fare weights & prior refunds
+      const origDebitRes = await client.query<{ amount: string }>(
+        `SELECT amount::text
+         FROM ledger_entries
+         WHERE operator_id = $1
+           AND booking_id = $2
+           AND type = 'DEBIT'
+           AND reference_id = $3
+         LIMIT 1`,
+        [data.operatorId, booking.id, `${booking.pnr}:BOOKING`],
+      );
+
       const priorRefundRes = await client.query<{
         refunded_sum: string;
         refund_count: number;
@@ -199,12 +210,17 @@ export async function cancelBooking(
         [data.operatorId, booking.id, `${booking.pnr}:CANCEL:%`],
       );
 
-      const totalFareMinor = toMinorUnits(booking.total_fare);
+      const grossFareMinor = toMinorUnits(booking.total_fare);
+      const originalPaidMinor = origDebitRes.rows[0]
+        ? toMinorUnits(origDebitRes.rows[0].amount)
+        : grossFareMinor;
       const alreadyRefundedMinor = toMinorUnits(priorRefundRes.rows[0]?.refunded_sum ?? '0');
-      const remainingRefundableMinor = Math.max(0, totalFareMinor - alreadyRefundedMinor);
+      const remainingRefundableMinor = Math.max(0, originalPaidMinor - alreadyRefundedMinor);
       const cancelSequence = Number(priorRefundRes.rows[0]?.refund_count ?? 0) + 1;
 
       let refundMinor = remainingRefundableMinor;
+      let grossSliceMinor = grossFareMinor;
+
       if (!isFullRemainingCancel && remainingRefundableMinor > 0) {
         const fareRes = await client.query<{
           seater_fare: string;
@@ -244,6 +260,14 @@ export async function cancelBooking(
             : Math.round((remainingRefundableMinor * targetPassengers.length) / activePassengers.length);
 
         refundMinor = Math.max(1, Math.min(remainingRefundableMinor, proportional));
+
+        // Compute gross share purely for audit description when commission was deducted
+        const totalAllSeats = paxRes.rows.length || 1;
+        grossSliceMinor = Math.round((grossFareMinor * targetPassengers.length) / totalAllSeats);
+      } else if (isFullRemainingCancel && paxRes.rows.length > 0) {
+        grossSliceMinor = Math.round(
+          (grossFareMinor * targetPassengers.length) / paxRes.rows.length,
+        );
       }
 
       // 3. Release seats by marking target passengers CANCELLED & updating booking status
@@ -266,6 +290,14 @@ export async function cancelBooking(
 
       // 4. Write atomic CREDIT refund entry (and balanced payout if direct counter receipt)
       const reasonSuffix = data.reason?.trim() ? ` (${data.reason.trim()})` : '';
+      const hasCommissionDiff = booking.channel === 'AGENT' && originalPaidMinor < grossFareMinor;
+      const commissionReversedMinor = hasCommissionDiff
+        ? Math.max(0, grossSliceMinor - refundMinor)
+        : 0;
+      const commissionAuditSuffix = hasCommissionDiff
+        ? ` | Gross Share: ${fromMinorUnits(grossSliceMinor)} | Comm Reversed: -${fromMinorUnits(commissionReversedMinor)} | Net Credit: ${fromMinorUnits(refundMinor)}`
+        : '';
+
       const ledgerResult = await applyBookingRefundLedgerPosting(client, {
         operatorId: data.operatorId,
         userId: booking.booked_by_user_id,
@@ -273,7 +305,7 @@ export async function cancelBooking(
         pnr: booking.pnr,
         cancelSequence,
         refundMinor,
-        description: `Refund for ${isFullRemainingCancel ? 'full cancellation' : 'partial cancellation'} of ${targetSeatCodes.join(', ')} on PNR ${booking.pnr}${reasonSuffix}`,
+        description: `Refund for ${isFullRemainingCancel ? 'full cancellation' : 'partial cancellation'} of ${targetSeatCodes.join(', ')} on PNR ${booking.pnr}${reasonSuffix}${commissionAuditSuffix}`,
       });
 
       return {

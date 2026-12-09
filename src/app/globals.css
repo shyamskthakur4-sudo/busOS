@@ -108,4 +108,28 @@ dialog::backdrop {
   body.busos-print-ticket .busos-no-print {
     display: none !important;
   }
+
+  body.busos-print-manifest * {
+    visibility: hidden !important;
+  }
+
+  body.busos-print-manifest .busos-manifest-printable,
+  body.busos-print-manifest .busos-manifest-printable * {
+    visibility: visible !important;
+  }
+
+  body.busos-print-manifest .busos-manifest-printable {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 1rem !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  body.busos-print-manifest .busos-no-print {
+    display: none !important;
+  }
 }

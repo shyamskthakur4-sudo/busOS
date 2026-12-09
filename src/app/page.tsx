@@ -47,10 +47,15 @@ const ROADMAP = [
   {
     phase: 'Phase 3',
     title: 'Trip Scheduler, Operator POS Booking Screen & Ticketing',
-    status: 'ACTIVE',
+    status: 'READY',
     href: '/dashboard/trips',
   },
-  { phase: 'Phase 4', title: 'B2B Agent Credit Portal & Crew Boarding App', status: 'PENDING' },
+  {
+    phase: 'Phase 4',
+    title: 'B2B Agent Credit Portal, Commission Engine & Crew Boarding App',
+    status: 'ACTIVE',
+    href: '/dashboard/agents',
+  },
   { phase: 'Phase 5', title: 'White-Label D2C Storefront & GDS REST API v1', status: 'PENDING' },
 ] as const;
 
@@ -82,8 +87,14 @@ export default function HomePage() {
           <div className="flex items-center gap-3">
             <Badge variant="available">
               <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              Phase 3 POS &amp; Dispatch Active
+              Phase 4 B2B Agents &amp; Crew Active
             </Badge>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/crew">Crew App</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/agent/book">Agent Portal</Link>
+            </Button>
             <Button asChild size="sm">
               <Link href="/dashboard/trips">
                 Operations Dashboard

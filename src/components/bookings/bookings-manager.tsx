@@ -417,9 +417,9 @@ export function BookingsManager({
   const estimatedCancelRefund = useMemo(() => {
     if (!cancelTarget) return '0.00';
     const { booking, seatCodes, isFullRemaining } = cancelTarget;
-    const totalMinor = Math.round(Number(booking.totalFare) * 100);
+    const paidMinor = Math.round(Number(booking.netPaidAmount || booking.totalFare) * 100);
     const refundedMinor = Math.round(Number(booking.refundedAmount) * 100);
-    const remainingMinor = Math.max(0, totalMinor - refundedMinor);
+    const remainingMinor = Math.max(0, paidMinor - refundedMinor);
     if (isFullRemaining) {
       return (remainingMinor / 100).toFixed(2);
     }
@@ -663,6 +663,13 @@ export function BookingsManager({
                         <p className="font-mono text-sm font-bold text-slate-900">
                           {formatCurrency(booking.totalFare, currency)}
                         </p>
+                        {booking.channel === 'AGENT' &&
+                          Number(booking.commissionAmount) > 0 && (
+                            <p className="font-mono text-[11px] text-slate-600">
+                              Net Debit: {formatCurrency(booking.netPaidAmount, currency)} · Comm{' '}
+                              {formatCurrency(booking.commissionAmount, currency)}
+                            </p>
+                          )}
                         {Number(booking.refundedAmount) > 0 && (
                           <p className="font-mono text-[11px] font-semibold text-emerald-700">
                             Refunded: {formatCurrency(booking.refundedAmount, currency)}

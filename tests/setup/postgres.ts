@@ -253,6 +253,7 @@ export async function seedOperatorFixture(
     settings?: OperatorSettings;
     agentWalletBalance?: string;
     agentCreditLimit?: string;
+    agentCommissionPct?: string;
   },
 ): Promise<SeededOperatorFixture> {
   const settings: OperatorSettings = options.settings ?? {
@@ -283,16 +284,18 @@ export async function seedOperatorFixture(
     phone: string,
     walletBalance = '0.00',
     creditLimit = '0.00',
+    commissionPct = '0.00',
   ) => {
     const res = await adminPool.query<{ id: string }>(
       `INSERT INTO users (operator_id, role, full_name, phone, wallet_balance, credit_limit, commission_pct, is_active)
-       VALUES ($1, $2::user_role, $3, $4, $5::numeric, $6::numeric, 5.00, true)
+       VALUES ($1, $2::user_role, $3, $4, $5::numeric, $6::numeric, $7::numeric, true)
        RETURNING id`,
-      [operatorId, role, fullName, phone, walletBalance, creditLimit],
+      [operatorId, role, fullName, phone, walletBalance, creditLimit, commissionPct],
     );
     return res.rows[0].id;
   };
 
+  const agentCommission = options.agentCommissionPct ?? '0.00';
   const adminUserId = await insertUser('OPERATOR_ADMIN', 'Admin User', '9000000001');
   const counterUserId = await insertUser('COUNTER_CLERK', 'Counter Clerk', '9000000002');
   const agentUserId = await insertUser(
@@ -301,6 +304,7 @@ export async function seedOperatorFixture(
     '9000000003',
     options.agentWalletBalance ?? '10000.00',
     options.agentCreditLimit ?? '5000.00',
+    agentCommission,
   );
   const secondAgentUserId = await insertUser(
     'AGENT',
@@ -308,6 +312,7 @@ export async function seedOperatorFixture(
     '9000000004',
     '10000.00',
     '5000.00',
+    agentCommission,
   );
 
   const grid = buildSampleCoachGrid();

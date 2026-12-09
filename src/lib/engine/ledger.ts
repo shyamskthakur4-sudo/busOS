@@ -1,6 +1,8 @@
 import type { Pool, PoolClient } from 'pg';
 import { getPool, withTenantTransaction } from '@/db';
 import {
+  DuplicateLedgerReferenceError,
+  InsufficientAgentCreditError,
   InsufficientCreditError,
   UserNotFoundError,
   ValidationError,
@@ -10,6 +12,7 @@ import type {
   BookingChannel,
   LedgerEntryRecord,
   PaymentMode,
+  WalletAdjustmentInput,
   WalletRechargeInput,
 } from './types';
 import { walletRechargeSchema } from '@/lib/validation';
@@ -52,8 +55,132 @@ function mapLedgerRow(row: DbLedgerRow): LedgerEntryRecord {
 }
 
 /**
+ * Locks the user's wallet row (`FOR UPDATE`) and latest ledger state (`FOR UPDATE`)
+ * inside an active transaction, returning canonical minor-unit balances.
+ */
+async function lockUserAndLatestLedger(
+  client: PoolClient,
+  params: {
+    operatorId: string;
+    userId: string;
+    requireActive?: boolean;
+    requireAgentRole?: boolean;
+  },
+): Promise<{
+  user: DbUserWalletRow;
+  currentBalanceMinor: number;
+  creditLimitMinor: number;
+}> {
+  const userRes = await client.query<DbUserWalletRow>(
+    `SELECT id, role, wallet_balance::text, credit_limit::text, commission_pct::text, is_active
+     FROM users
+     WHERE id = $1 AND operator_id = $2
+     FOR UPDATE`,
+    [params.userId, params.operatorId],
+  );
+
+  const user = userRes.rows[0];
+  if (!user) {
+    throw new UserNotFoundError(params.userId);
+  }
+  if (params.requireActive && !user.is_active) {
+    throw new UserNotFoundError(params.userId);
+  }
+  if (params.requireAgentRole && user.role !== 'AGENT') {
+    throw new UserNotFoundError(params.userId);
+  }
+
+  // Lock latest ledger row for deterministic serial ordering & audit state inspection
+  const latestLedgerRes = await client.query<{
+    id: string;
+    balance_after: string;
+  }>(
+    `SELECT id, balance_after::text
+     FROM ledger_entries
+     WHERE operator_id = $1 AND user_id = $2
+     ORDER BY created_at DESC
+     LIMIT 1
+     FOR UPDATE`,
+    [params.operatorId, params.userId],
+  );
+
+  const userWalletMinor = toMinorUnits(user.wallet_balance);
+  const latestLedgerBalance = latestLedgerRes.rows[0]
+    ? toMinorUnits(latestLedgerRes.rows[0].balance_after)
+    : null;
+  const currentBalanceMinor =
+    latestLedgerBalance !== null && latestLedgerBalance === userWalletMinor
+      ? latestLedgerBalance
+      : userWalletMinor;
+
+  return {
+    user,
+    currentBalanceMinor,
+    creditLimitMinor: toMinorUnits(user.credit_limit),
+  };
+}
+
+async function insertImmutableLedgerEntry(
+  client: PoolClient,
+  params: {
+    operatorId: string;
+    userId: string;
+    bookingId: string | null;
+    referenceId: string;
+    type: 'DEBIT' | 'CREDIT';
+    amountStr: string;
+    balanceAfterStr: string;
+    description: string;
+  },
+): Promise<LedgerEntryRecord> {
+  try {
+    const res = await client.query<DbLedgerRow>(
+      `INSERT INTO ledger_entries (
+        operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description, created_at
+      ) VALUES (
+        $1, $2, $3, $4, $5::ledger_entry_type, $6::numeric, $7::numeric, $8,
+        GREATEST(
+          clock_timestamp(),
+          COALESCE(
+            (SELECT MAX(created_at) + interval '1 microsecond'
+             FROM ledger_entries
+             WHERE operator_id = $1 AND user_id = $2),
+            clock_timestamp()
+          )
+        )
+      )
+      RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
+      [
+        params.operatorId,
+        params.userId,
+        params.bookingId,
+        params.referenceId,
+        params.type,
+        params.amountStr,
+        params.balanceAfterStr,
+        params.description,
+      ],
+    );
+    return mapLedgerRow(res.rows[0]);
+  } catch (err: unknown) {
+    const pgCode = (err as { code?: string; constraint?: string })?.code;
+    const constraint = (err as { constraint?: string })?.constraint;
+    if (pgCode === '23505' && constraint === 'ledger_entries_idempotent_ref_uniq') {
+      throw new DuplicateLedgerReferenceError(params.referenceId, params.type);
+    }
+    throw err;
+  }
+}
+
+/**
  * Atomically posts double-entry booking ledger entries inside an active PostgreSQL
  * transaction (`confirmBooking`).
+ *
+ * For `channel === 'AGENT'`:
+ *  - Computes `commission = base_fare * (commission_pct / 100)` and `net_payable = total_fare - commission`.
+ *  - Locks agent row + latest ledger state (`FOR UPDATE`), checks `(balance + credit_limit) >= net_payable`.
+ *  - Aborts with `InsufficientAgentCreditError` if purchasing power is insufficient.
+ *  - Posts immutable `DEBIT` entry for `net_payable` recording gross, commission, and net debit.
  *
  * Canonical lock order invariant: callers MUST already hold any `trips` row lock
  * BEFORE calling this function, which acquires `SELECT ... FROM users ... FOR UPDATE`.
@@ -67,10 +194,18 @@ export async function applyBookingLedgerPosting(
     pnr: string;
     channel: BookingChannel;
     paymentMode?: PaymentMode;
+    baseFareMinor?: number;
+    gstMinor?: number;
     totalFareMinor: number;
     description: string;
   },
-): Promise<{ entries: LedgerEntryRecord[]; walletBalanceAfter: string }> {
+): Promise<{
+  entries: LedgerEntryRecord[];
+  walletBalanceAfter: string;
+  commissionPct: string;
+  commissionAmount: string;
+  netPayable: string;
+}> {
   const {
     operatorId,
     userId,
@@ -78,6 +213,8 @@ export async function applyBookingLedgerPosting(
     pnr,
     channel,
     paymentMode,
+    baseFareMinor,
+    gstMinor,
     totalFareMinor,
     description,
   } = params;
@@ -88,38 +225,61 @@ export async function applyBookingLedgerPosting(
     });
   }
 
-  const userRes = await client.query<DbUserWalletRow>(
-    `SELECT id, role, wallet_balance::text, credit_limit::text, commission_pct::text, is_active
-     FROM users
-     WHERE id = $1 AND operator_id = $2
-     FOR UPDATE`,
-    [userId, operatorId],
-  );
+  const { user, currentBalanceMinor, creditLimitMinor } =
+    await lockUserAndLatestLedger(client, {
+      operatorId,
+      userId,
+      requireActive: true,
+    });
 
-  const user = userRes.rows[0];
-  if (!user || !user.is_active) {
-    throw new UserNotFoundError(userId);
-  }
-
-  const currentBalanceMinor = toMinorUnits(user.wallet_balance);
-  const creditLimitMinor = toMinorUnits(user.credit_limit);
   const effectivePaymentMode: PaymentMode =
     paymentMode ?? (channel === 'AGENT' ? 'WALLET' : channel === 'COUNTER' ? 'CASH' : 'ONLINE');
-  const isWalletBacked = channel === 'AGENT' || effectivePaymentMode === 'WALLET';
+  const isAgentChannel = channel === 'AGENT';
+  const isWalletBacked = isAgentChannel || effectivePaymentMode === 'WALLET';
 
-  const amountStr = fromMinorUnits(totalFareMinor);
+  const resolvedBaseMinor = baseFareMinor ?? totalFareMinor;
+  const resolvedGstMinor = gstMinor ?? Math.max(0, totalFareMinor - resolvedBaseMinor);
+  const commissionPctNum = isAgentChannel ? Number(user.commission_pct) : 0;
+  const commissionMinor = isAgentChannel
+    ? Math.round((resolvedBaseMinor * commissionPctNum) / 100)
+    : 0;
+  const netPayableMinor = Math.max(0, totalFareMinor - commissionMinor);
+
+  const grossAmountStr = fromMinorUnits(totalFareMinor);
+  const baseAmountStr = fromMinorUnits(resolvedBaseMinor);
+  const gstAmountStr = fromMinorUnits(resolvedGstMinor);
+  const commissionPctStr = commissionPctNum.toFixed(2);
+  const commissionAmountStr = fromMinorUnits(commissionMinor);
+  const netPayableStr = fromMinorUnits(netPayableMinor);
 
   if (isWalletBacked) {
     const purchasingPowerMinor = currentBalanceMinor + creditLimitMinor;
-    if (totalFareMinor > purchasingPowerMinor) {
+    if (netPayableMinor > purchasingPowerMinor) {
+      if (isAgentChannel) {
+        throw new InsufficientAgentCreditError(
+          userId,
+          netPayableStr,
+          fromMinorUnits(purchasingPowerMinor),
+          {
+            grossFare: grossAmountStr,
+            baseFare: baseAmountStr,
+            gstAmount: gstAmountStr,
+            commissionPct: commissionPctStr,
+            commissionAmount: commissionAmountStr,
+            netPayable: netPayableStr,
+            currentBalance: fromMinorUnits(currentBalanceMinor),
+            creditLimit: fromMinorUnits(creditLimitMinor),
+          },
+        );
+      }
       throw new InsufficientCreditError(
         userId,
-        amountStr,
+        netPayableStr,
         fromMinorUnits(purchasingPowerMinor),
       );
     }
 
-    const balanceAfterMinor = currentBalanceMinor - totalFareMinor;
+    const balanceAfterMinor = currentBalanceMinor - netPayableMinor;
     const balanceAfterStr = fromMinorUnits(balanceAfterMinor);
 
     await client.query(
@@ -129,17 +289,31 @@ export async function applyBookingLedgerPosting(
       [balanceAfterStr, userId, operatorId],
     );
 
-    const ledgerRes = await client.query<DbLedgerRow>(
-      `INSERT INTO ledger_entries (
-        operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-      ) VALUES ($1, $2, $3, $4, 'DEBIT', $5::numeric, $6::numeric, $7)
-      RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-      [operatorId, userId, bookingId, `${pnr}:BOOKING`, amountStr, balanceAfterStr, description],
-    );
+    const entries: LedgerEntryRecord[] = [];
+    if (netPayableMinor > 0) {
+      const ledgerDescription = isAgentChannel
+        ? `${description} | Gross: ${grossAmountStr} (Base ${baseAmountStr} + GST ${gstAmountStr}) | Comm (${commissionPctStr}%): -${commissionAmountStr} | Net Debit: ${netPayableStr}`
+        : description;
+
+      const debitEntry = await insertImmutableLedgerEntry(client, {
+        operatorId,
+        userId,
+        bookingId,
+        referenceId: `${pnr}:BOOKING`,
+        type: 'DEBIT',
+        amountStr: netPayableStr,
+        balanceAfterStr,
+        description: ledgerDescription,
+      });
+      entries.push(debitEntry);
+    }
 
     return {
-      entries: [mapLedgerRow(ledgerRes.rows[0])],
+      entries,
       walletBalanceAfter: balanceAfterStr,
+      commissionPct: commissionPctStr,
+      commissionAmount: commissionAmountStr,
+      netPayable: netPayableStr,
     };
   }
 
@@ -147,34 +321,125 @@ export async function applyBookingLedgerPosting(
   const receiptBalanceStr = fromMinorUnits(currentBalanceMinor + totalFareMinor);
   const settledBalanceStr = fromMinorUnits(currentBalanceMinor);
 
-  const receiptRes = await client.query<DbLedgerRow>(
-    `INSERT INTO ledger_entries (
-      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-    ) VALUES ($1, $2, $3, $4, 'CREDIT', $5::numeric, $6::numeric, $7)
-    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-    [
-      operatorId,
-      userId,
-      bookingId,
-      `${pnr}:RECEIPT`,
-      amountStr,
-      receiptBalanceStr,
-      `${effectivePaymentMode} receipt for ${description}`,
-    ],
-  );
+  const receiptEntry = await insertImmutableLedgerEntry(client, {
+    operatorId,
+    userId,
+    bookingId,
+    referenceId: `${pnr}:RECEIPT`,
+    type: 'CREDIT',
+    amountStr: grossAmountStr,
+    balanceAfterStr: receiptBalanceStr,
+    description: `${effectivePaymentMode} receipt for ${description}`,
+  });
 
-  const debitRes = await client.query<DbLedgerRow>(
-    `INSERT INTO ledger_entries (
-      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-    ) VALUES ($1, $2, $3, $4, 'DEBIT', $5::numeric, $6::numeric, $7)
-    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-    [operatorId, userId, bookingId, `${pnr}:BOOKING`, amountStr, settledBalanceStr, description],
-  );
+  const debitEntry = await insertImmutableLedgerEntry(client, {
+    operatorId,
+    userId,
+    bookingId,
+    referenceId: `${pnr}:BOOKING`,
+    type: 'DEBIT',
+    amountStr: grossAmountStr,
+    balanceAfterStr: settledBalanceStr,
+    description,
+  });
 
   return {
-    entries: [mapLedgerRow(receiptRes.rows[0]), mapLedgerRow(debitRes.rows[0])],
+    entries: [receiptEntry, debitEntry],
     walletBalanceAfter: settledBalanceStr,
+    commissionPct: '0.00',
+    commissionAmount: '0.00',
+    netPayable: grossAmountStr,
   };
+}
+
+/**
+ * Atomically posts a CREDIT (recharge/top-up) or DEBIT (settlement/deduction)
+ * adjustment to a user/agent wallet inside an ACID PostgreSQL transaction.
+ */
+export async function adjustUserWallet(
+  input: WalletAdjustmentInput,
+  pool: Pool = getPool(),
+): Promise<{
+  ledgerEntry: LedgerEntryRecord;
+  walletBalanceAfter: string;
+  availableCreditAfter: string;
+}> {
+  const amountMinor = toMinorUnits(input.amount);
+  if (amountMinor <= 0) {
+    throw new ValidationError('Adjustment amount must be > 0');
+  }
+  if (!input.referenceId.trim()) {
+    throw new ValidationError('Reference / UTR ID is required');
+  }
+  if (!input.description.trim()) {
+    throw new ValidationError('Description is required');
+  }
+
+  return withTenantTransaction(
+    pool,
+    {
+      operatorId: input.operatorId,
+      userId: input.userId,
+      userRole: input.actorUserRole ?? 'OPERATOR_ADMIN',
+    },
+    async (client) => {
+      const { user, currentBalanceMinor, creditLimitMinor } =
+        await lockUserAndLatestLedger(client, {
+          operatorId: input.operatorId,
+          userId: input.userId,
+          requireAgentRole: input.requireAgentRole,
+        });
+
+      let balanceAfterMinor: number;
+      if (input.type === 'CREDIT') {
+        balanceAfterMinor = currentBalanceMinor + amountMinor;
+      } else {
+        const purchasingPowerMinor = currentBalanceMinor + creditLimitMinor;
+        if (amountMinor > purchasingPowerMinor) {
+          if (user.role === 'AGENT') {
+            throw new InsufficientAgentCreditError(
+              input.userId,
+              fromMinorUnits(amountMinor),
+              fromMinorUnits(purchasingPowerMinor),
+            );
+          }
+          throw new InsufficientCreditError(
+            input.userId,
+            fromMinorUnits(amountMinor),
+            fromMinorUnits(purchasingPowerMinor),
+          );
+        }
+        balanceAfterMinor = currentBalanceMinor - amountMinor;
+      }
+
+      const balanceAfterStr = fromMinorUnits(balanceAfterMinor);
+      const amountStr = fromMinorUnits(amountMinor);
+
+      await client.query(
+        `UPDATE users
+         SET wallet_balance = $1::numeric
+         WHERE id = $2 AND operator_id = $3`,
+        [balanceAfterStr, input.userId, input.operatorId],
+      );
+
+      const ledgerEntry = await insertImmutableLedgerEntry(client, {
+        operatorId: input.operatorId,
+        userId: input.userId,
+        bookingId: null,
+        referenceId: input.referenceId.trim(),
+        type: input.type,
+        amountStr,
+        balanceAfterStr,
+        description: input.description.trim(),
+      });
+
+      return {
+        ledgerEntry,
+        walletBalanceAfter: balanceAfterStr,
+        availableCreditAfter: fromMinorUnits(balanceAfterMinor + creditLimitMinor),
+      };
+    },
+  );
 }
 
 /**
@@ -204,20 +469,12 @@ export async function rechargeUserWallet(
       userRole: data.actorUserRole,
     },
     async (client) => {
-      const userRes = await client.query<DbUserWalletRow>(
-        `SELECT id, role, wallet_balance::text, credit_limit::text, commission_pct::text, is_active
-         FROM users
-         WHERE id = $1 AND operator_id = $2
-         FOR UPDATE`,
-        [data.userId, data.operatorId],
-      );
+      const { currentBalanceMinor } = await lockUserAndLatestLedger(client, {
+        operatorId: data.operatorId,
+        userId: data.userId,
+        requireActive: true,
+      });
 
-      const user = userRes.rows[0];
-      if (!user || !user.is_active) {
-        throw new UserNotFoundError(data.userId);
-      }
-
-      const currentBalanceMinor = toMinorUnits(user.wallet_balance);
       const balanceAfterStr = fromMinorUnits(currentBalanceMinor + amountMinor);
       const amountStr = fromMinorUnits(amountMinor);
 
@@ -228,23 +485,19 @@ export async function rechargeUserWallet(
         [balanceAfterStr, data.userId, data.operatorId],
       );
 
-      const ledgerRes = await client.query<DbLedgerRow>(
-        `INSERT INTO ledger_entries (
-          operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-        ) VALUES ($1, $2, NULL, $3, 'CREDIT', $4::numeric, $5::numeric, $6)
-        RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-        [
-          data.operatorId,
-          data.userId,
-          data.referenceId,
-          amountStr,
-          balanceAfterStr,
-          data.description,
-        ],
-      );
+      const ledgerEntry = await insertImmutableLedgerEntry(client, {
+        operatorId: data.operatorId,
+        userId: data.userId,
+        bookingId: null,
+        referenceId: data.referenceId,
+        type: 'CREDIT',
+        amountStr,
+        balanceAfterStr,
+        description: data.description,
+      });
 
       return {
-        ledgerEntry: mapLedgerRow(ledgerRes.rows[0]),
+        ledgerEntry,
         walletBalanceAfter: balanceAfterStr,
       };
     },
@@ -280,20 +533,11 @@ export async function applyBookingRefundLedgerPosting(
     description,
   } = params;
 
-  const userRes = await client.query<DbUserWalletRow>(
-    `SELECT id, role, wallet_balance::text, credit_limit::text, commission_pct::text, is_active
-     FROM users
-     WHERE id = $1 AND operator_id = $2
-     FOR UPDATE`,
-    [userId, operatorId],
-  );
+  const { currentBalanceMinor } = await lockUserAndLatestLedger(client, {
+    operatorId,
+    userId,
+  });
 
-  const user = userRes.rows[0];
-  if (!user) {
-    throw new UserNotFoundError(userId);
-  }
-
-  const currentBalanceMinor = toMinorUnits(user.wallet_balance);
   if (refundMinor <= 0) {
     return {
       entries: [],
@@ -317,7 +561,7 @@ export async function applyBookingRefundLedgerPosting(
   const creditRef = `${pnr}:CANCEL:${cancelSequence}`;
 
   if (!hasDirectReceipt) {
-    // Wallet-backed booking (AGENT / WALLET): credit refund directly back into wallet
+    // Wallet-backed booking (AGENT / WALLET): credit exact net refund directly back into wallet
     const balanceAfterStr = fromMinorUnits(currentBalanceMinor + refundMinor);
 
     await client.query(
@@ -327,16 +571,19 @@ export async function applyBookingRefundLedgerPosting(
       [balanceAfterStr, userId, operatorId],
     );
 
-    const creditRes = await client.query<DbLedgerRow>(
-      `INSERT INTO ledger_entries (
-        operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-      ) VALUES ($1, $2, $3, $4, 'CREDIT', $5::numeric, $6::numeric, $7)
-      RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-      [operatorId, userId, bookingId, creditRef, refundAmountStr, balanceAfterStr, description],
-    );
+    const creditEntry = await insertImmutableLedgerEntry(client, {
+      operatorId,
+      userId,
+      bookingId,
+      referenceId: creditRef,
+      type: 'CREDIT',
+      amountStr: refundAmountStr,
+      balanceAfterStr,
+      description,
+    });
 
     return {
-      entries: [mapLedgerRow(creditRes.rows[0])],
+      entries: [creditEntry],
       walletBalanceAfter: balanceAfterStr,
     };
   }
@@ -345,32 +592,30 @@ export async function applyBookingRefundLedgerPosting(
   const creditBalanceStr = fromMinorUnits(currentBalanceMinor + refundMinor);
   const settledBalanceStr = fromMinorUnits(currentBalanceMinor);
 
-  const creditRes = await client.query<DbLedgerRow>(
-    `INSERT INTO ledger_entries (
-      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-    ) VALUES ($1, $2, $3, $4, 'CREDIT', $5::numeric, $6::numeric, $7)
-    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-    [operatorId, userId, bookingId, creditRef, refundAmountStr, creditBalanceStr, description],
-  );
+  const creditEntry = await insertImmutableLedgerEntry(client, {
+    operatorId,
+    userId,
+    bookingId,
+    referenceId: creditRef,
+    type: 'CREDIT',
+    amountStr: refundAmountStr,
+    balanceAfterStr: creditBalanceStr,
+    description,
+  });
 
-  const payoutRes = await client.query<DbLedgerRow>(
-    `INSERT INTO ledger_entries (
-      operator_id, user_id, booking_id, reference_id, type, amount, balance_after, description
-    ) VALUES ($1, $2, $3, $4, 'DEBIT', $5::numeric, $6::numeric, $7)
-    RETURNING id, operator_id, user_id, booking_id, reference_id, type, amount::text, balance_after::text, description, created_at`,
-    [
-      operatorId,
-      userId,
-      bookingId,
-      `${pnr}:REFUND_PAYOUT:${cancelSequence}`,
-      refundAmountStr,
-      settledBalanceStr,
-      `Direct counter refund payout for ${description}`,
-    ],
-  );
+  const payoutEntry = await insertImmutableLedgerEntry(client, {
+    operatorId,
+    userId,
+    bookingId,
+    referenceId: `${pnr}:REFUND_PAYOUT:${cancelSequence}`,
+    type: 'DEBIT',
+    amountStr: refundAmountStr,
+    balanceAfterStr: settledBalanceStr,
+    description: `Direct counter refund payout for ${description}`,
+  });
 
   return {
-    entries: [mapLedgerRow(creditRes.rows[0]), mapLedgerRow(payoutRes.rows[0])],
+    entries: [creditEntry, payoutEntry],
     walletBalanceAfter: settledBalanceStr,
   };
 }

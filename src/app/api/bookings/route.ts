@@ -5,6 +5,7 @@ import {
   sessionErrorResponse,
 } from '@/lib/http/api-response';
 import { getBookingDetailById, searchBookings } from '@/lib/services';
+import { isCounterPosRole } from '@/lib/tenant/agent-session';
 import { resolveTenantSession } from '@/lib/tenant/session';
 import {
   posConfirmBookingRequestSchema,
@@ -56,6 +57,15 @@ export async function POST(request: Request) {
   const session = await resolveTenantSession();
   if (session.status !== 'ready') {
     return sessionErrorResponse(session);
+  }
+  if (!isCounterPosRole(session.userRole)) {
+    return NextResponse.json(
+      {
+        error: 'Counter POS booking requires counter or operator staff privileges',
+        code: 'FORBIDDEN_ROLE',
+      },
+      { status: 403 },
+    );
   }
 
   try {

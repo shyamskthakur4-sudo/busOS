@@ -880,6 +880,16 @@ export function TripScheduler({
                             </Button>
                             <Button
                               asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-[11px]"
+                            >
+                              <Link href={`/crew/trips/${trip.id}`}>
+                                Chart
+                              </Link>
+                            </Button>
+                            <Button
+                              asChild
                               size="sm"
                               variant={
                                 trip.status === 'SCHEDULED' ? 'default' : 'outline'

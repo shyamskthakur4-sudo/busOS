@@ -483,6 +483,8 @@ export async function confirmBooking(
         pnr: bookingRow.pnr,
         channel: data.channel,
         paymentMode: data.paymentMode,
+        baseFareMinor,
+        gstMinor,
         totalFareMinor,
         description: `Booking ${bookingRow.pnr} (${requestedSeatCodes.join(', ')}) [${data.fromStopIndex}->${data.toStopIndex}]`,
       });
@@ -500,6 +502,9 @@ export async function confirmBooking(
           baseFare: fromMinorUnits(baseFareMinor),
           gstAmount: bookingRow.gst_amount,
           totalFare: bookingRow.total_fare,
+          commissionPct: ledgerResult.commissionPct,
+          commissionAmount: ledgerResult.commissionAmount,
+          netPayable: ledgerResult.netPayable,
           status: bookingRow.status,
           createdAt:
             bookingRow.created_at instanceof Date

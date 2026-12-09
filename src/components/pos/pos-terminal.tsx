@@ -134,6 +134,7 @@ export function PosTerminal({
     >
   >({});
   const firstPassengerNameRef = useRef<HTMLInputElement | null>(null);
+  const lastExpiredInvalidateAtRef = useRef<number>(0);
 
   const fromSelectId = useId();
   const toSelectId = useId();
@@ -258,21 +259,25 @@ export function PosTerminal({
     const timer = window.setInterval(() => {
       const now = Date.now();
       setNowMs(now);
+      const hasExpired = availability?.seats.some(
+        (s) =>
+          s.status === 'LOCKED' &&
+          s.lockExpiresAt &&
+          new Date(s.lockExpiresAt).getTime() <= now,
+      );
       if (
-        availability?.seats.some(
-          (s) =>
-            s.status === 'LOCKED' &&
-            s.lockExpiresAt &&
-            new Date(s.lockExpiresAt).getTime() <= now,
-        )
+        hasExpired &&
+        !availabilityQuery.isFetching &&
+        now - lastExpiredInvalidateAtRef.current >= 5_000
       ) {
+        lastExpiredInvalidateAtRef.current = now;
         void queryClient.invalidateQueries({
           queryKey: ['trip-availability', trip.id],
         });
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [hasAnyActiveLocks, availability, queryClient, trip.id]);
+  }, [hasAnyActiveLocks, availability, availabilityQuery.isFetching, queryClient, trip.id]);
 
   // Keep passenger drafts synchronized with current clerk's active locks
   useEffect(() => {

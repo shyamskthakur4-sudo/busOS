@@ -4,6 +4,7 @@ import {
   sessionErrorResponse,
 } from '@/lib/http/api-response';
 import { getTripPosDetail, updateTripDetails } from '@/lib/services';
+import { isCrewAccessRole } from '@/lib/tenant/agent-session';
 import { resolveTenantSession } from '@/lib/tenant/session';
 import { updateTripSchema, uuidSchema } from '@/lib/validation';
 
@@ -56,6 +57,12 @@ export async function PATCH(
   const session = await resolveTenantSession();
   if (session.status !== 'ready') {
     return sessionErrorResponse(session);
+  }
+  if (!isCrewAccessRole(session.userRole)) {
+    return NextResponse.json(
+      { error: 'Crew or operator access required to update trip status', code: 'FORBIDDEN_ROLE' },
+      { status: 403 },
+    );
   }
 
   try {

@@ -13,6 +13,10 @@ export interface TenantSessionContext {
 }
 
 let singletonPool: Pool | null = null;
+const globalForPg = globalThis as typeof globalThis & {
+  __busosPgPool?: Pool;
+  __busosPgUrl?: string;
+};
 
 export function getDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -25,17 +29,30 @@ export function getDatabaseUrl(): string {
 }
 
 export function createPool(connectionString = getDatabaseUrl()): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
-    max: 20,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    max: 10,
+    idleTimeoutMillis: 20_000,
+    connectionTimeoutMillis: 15_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
   });
+  pool.on('error', () => {
+    // Prevent unhandled idle socket errors from tearing down the dev server
+  });
+  return pool;
 }
 
 export function getPool(): Pool {
+  const currentUrl = getDatabaseUrl();
+  if (globalForPg.__busosPgPool && globalForPg.__busosPgUrl === currentUrl) {
+    singletonPool = globalForPg.__busosPgPool;
+    return singletonPool;
+  }
   if (!singletonPool) {
-    singletonPool = createPool();
+    singletonPool = createPool(currentUrl);
+    globalForPg.__busosPgPool = singletonPool;
+    globalForPg.__busosPgUrl = currentUrl;
   }
   return singletonPool;
 }
@@ -56,7 +73,18 @@ export async function withTenantTransaction<T>(
   context: TenantSessionContext,
   fn: (client: PoolClient, db: BusOSDatabase) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
+  let client: PoolClient;
+  try {
+    client = await pool.connect();
+  } catch (connectErr) {
+    // Retry once when pool hands out/races a stale idle socket
+    const msg = connectErr instanceof Error ? connectErr.message : '';
+    if (/timeout|terminated|reset|closed/i.test(msg)) {
+      client = await pool.connect();
+    } else {
+      throw connectErr;
+    }
+  }
   try {
     await client.query(
       context.readOnly

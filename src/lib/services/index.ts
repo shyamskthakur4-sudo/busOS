@@ -5,3 +5,5 @@ export * from './routes';
 export * from './fare-matrix';
 export * from './trips';
 export * from './bookings';
+export * from './agents';
+export * from './crew';

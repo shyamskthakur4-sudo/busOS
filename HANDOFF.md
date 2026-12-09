@@ -1,6 +1,6 @@
-# BusOS Phase 1, Phase 2 & Phase 3 Handoff
+# BusOS Phase 1, Phase 2, Phase 3 & Phase 4 Handoff
 
-## 1. Folder Structure (Phase 1 + Phase 2 + Phase 3)
+## 1. Folder Structure (Phase 1 + Phase 2 + Phase 3 + Phase 4)
 
 ```text
 busOS/
@@ -26,13 +26,40 @@ busOS/
 │   ├── app/
 │   │   ├── globals.css
 │   │   ├── layout.tsx
-│   │   ├── page.tsx                            # System overview + Phased Roadmap & Dashboard CTA
+│   │   ├── page.tsx                            # System overview + Phased Roadmap & Portal CTAs
+│   │   ├── agent/                              # B2B Agent Portal (Phase 4)
+│   │   │   ├── layout.tsx                      # Agent portal shell, active agent switcher & live credit bar
+│   │   │   ├── page.tsx                        # Redirects /agent -> /agent/book
+│   │   │   ├── book/page.tsx                   # B2B Agent seat booking with commission & credit check
+│   │   │   └── ledger/page.tsx                 # Agent self-scoped wallet, bookings & CSV statement
+│   │   ├── crew/                               # Mobile-First Crew Boarding Chart App (Phase 4)
+│   │   │   ├── layout.tsx                      # Minimalist mobile-first crew shell
+│   │   │   ├── page.tsx                        # Today's SCHEDULED/DEPARTED trips & boarding progress
+│   │   │   └── trips/[tripId]/page.tsx         # Stop/boarding-point chart, one-tap toggles & manifest
 │   │   ├── api/
+│   │   │   ├── agent/                          # Strictly AGENT-scoped API endpoints (Phase 4)
+│   │   │   │   ├── bookings/
+│   │   │   │   │   ├── route.ts                # GET own bookings / POST channel='AGENT' confirmBooking
+│   │   │   │   │   └── [id]/cancel/route.ts    # POST cancel own agent booking & net CREDIT refund
+│   │   │   │   ├── ledger/route.ts             # GET own ledger statement (JSON & ?format=csv)
+│   │   │   │   ├── profile/route.ts            # GET active agent wallet/credit summary
+│   │   │   │   ├── switch/route.ts             # POST switch preview active agent (admin/manager)
+│   │   │   │   └── trips/[id]/
+│   │   │   │       ├── availability/route.ts   # GET segment availability for acting agent
+│   │   │   │       └── locks/route.ts          # POST/DELETE 5-min TTL seat locks for acting agent
+│   │   │   ├── agents/                         # Admin/Branch Manager B2B Agent API (Phase 4)
+│   │   │   │   ├── route.ts                    # GET agents with ledger summary / POST create agent
+│   │   │   │   └── [id]/
+│   │   │   │       ├── route.ts                # GET agent / PATCH credit_limit, commission_pct, is_active
+│   │   │   │       ├── ledger/route.ts         # GET filterable statement (JSON & ?format=csv)
+│   │   │   │       └── wallet/route.ts         # POST atomic CREDIT/DEBIT ledger adjustment
 │   │   │   ├── bookings/
 │   │   │   │   ├── route.ts                    # GET search / POST counter confirmBooking + receipt
 │   │   │   │   └── [id]/
 │   │   │   │       ├── cancel/route.ts         # POST full/partial cancel + atomic CREDIT refund
 │   │   │   │       └── shift-seat/route.ts     # POST atomic seat A -> seat B shift
+│   │   │   ├── crew/
+│   │   │   │   └── trips/route.ts              # GET today/active crew trips with boarding progress
 │   │   │   ├── layouts/
 │   │   │   │   ├── route.ts                    # GET/POST /api/layouts (Zod + RLS)
 │   │   │   │   └── [id]/route.ts               # GET/PUT/DELETE /api/layouts/[id]
@@ -49,11 +76,15 @@ busOS/
 │   │   │       └── [id]/
 │   │   │           ├── route.ts                # GET POS detail / PATCH trip dispatch updates
 │   │   │           ├── availability/route.ts   # GET live segment seat availability (10s polling)
+│   │   │           ├── boarding/route.ts       # GET manifest / PATCH one-tap is_boarded toggle
 │   │   │           └── locks/route.ts          # POST acquire 5-min TTL lock / DELETE release own locks
 │   │   └── dashboard/
 │   │       ├── actions.ts                      # Server Actions (Zod + RLS + revalidatePath)
 │   │       ├── layout.tsx                      # Persistent sidebar shell + Active Operator Top Bar
 │   │       ├── page.tsx                        # Redirects /dashboard -> /dashboard/layouts
+│   │       ├── agents/                         # B2B Agent Management & Ledger routes (Phase 4)
+│   │       │   ├── page.tsx                    # Agents directory, credit limits & wallet modal
+│   │       │   └── [agentId]/ledger/page.tsx   # Immutable ledger statement & CSV export
 │   │       ├── bookings/page.tsx               # Booking Management, Cancel/Refund & Seat Shift route
 │   │       ├── layouts/page.tsx                # Visual Coach Layout Builder route
 │   │       ├── routes/
@@ -63,8 +94,19 @@ busOS/
 │   │           ├── page.tsx                    # Trip Scheduler & Dispatch route
 │   │           └── [tripId]/pos/page.tsx       # High-Speed Counter POS Booking Screen route
 │   ├── components/
+│   │   ├── agent/                              # Phase 4 B2B Agent Portal UI
+│   │   │   ├── agent-booking-portal.tsx        # Agent seat booking, commission preview & locks
+│   │   │   ├── agent-portal-guard.tsx          # Agent provisioning / role access guard card
+│   │   │   ├── agent-portal-header.tsx         # Agent navigation, live balance & agent switcher
+│   │   │   └── agent-self-ledger.tsx           # Agent bookings list, cancel/refund & statement
+│   │   ├── agents/                             # Phase 4 Admin Agent Management UI
+│   │   │   ├── agent-ledger-statement.tsx      # Shared filterable ledger statement + CSV + PNR ticket
+│   │   │   └── agents-manager.tsx              # Create/Edit B2B agents + Wallet CREDIT/DEBIT modal
 │   │   ├── bookings/
 │   │   │   └── bookings-manager.tsx            # PNR/Phone/Date search, Cancel modal & Seat Shift map
+│   │   ├── crew/                               # Phase 4 Mobile-First Crew Boarding UI
+│   │   │   ├── crew-boarding-chart.tsx         # Stop/boarding-point manifest, 44px+ toggles & print
+│   │   │   └── crew-trips-list.tsx             # Today's departures with live boarding progress
 │   │   ├── dashboard/
 │   │   │   ├── operator-topbar.tsx             # Active Operator badge, tenant switcher & create dialog
 │   │   │   ├── shell.tsx                       # Persistent sidebar nav + mobile drawer + footer
@@ -99,11 +141,11 @@ busOS/
 │       │   └── engine.ts                       # Presets (36-berth, 45-seat, combo), grid painting, L/U auto-numbering & adjacent_seat_code computation
 │       ├── engine/                             # Core Reservation & Ledger Engine
 │       │   ├── availability.ts
-│       │   ├── booking-management.ts           # Transactional cancelBooking (CREDIT refund) & shiftBookingSeat
-│       │   ├── booking.ts
-│       │   ├── errors.ts
+│       │   ├── booking-management.ts           # Transactional cancelBooking (net CREDIT refund) & shiftBookingSeat
+│       │   ├── booking.ts                      # confirmBooking with agent commission & net debit
+│       │   ├── errors.ts                       # Includes InsufficientAgentCreditError, DuplicateLedgerReferenceError, PassengerNotFoundError
 │       │   ├── index.ts
-│       │   ├── ledger.ts                       # Double-entry booking debit/credit & cancellation refund ledger
+│       │   ├── ledger.ts                       # Double-entry booking debit/credit, agent commission, wallet adjustments & refunds
 │       │   ├── locking.ts
 │       │   ├── pnr.ts
 │       │   ├── segment.ts
@@ -111,12 +153,14 @@ busOS/
 │       ├── fares/
 │       │   └── pairs.ts                        # Forward segment pair generator (from < to) & per-km bulk pricing
 │       ├── http/
-│       │   └── api-response.ts                 # Typed error-to-HTTP & ActionResult helpers
+│       │   └── api-response.ts                 # Typed error-to-HTTP, ActionResult & agentSessionErrorResponse helpers
 │       ├── pos/
 │       │   └── receipt.ts                      # WhatsApp share URL & phone normalization helpers
 │       ├── services/                           # RLS-enforced PostgreSQL Services
-│       │   ├── bookings.ts                     # PNR/phone/date search, hydration & safe lock release
+│       │   ├── agents.ts                       # Agent CRUD, ledger-derived summaries, wallet adjustments & CSV export
+│       │   ├── bookings.ts                     # PNR/phone/date/user search, hydration & safe lock release
 │       │   ├── coach-layouts.ts
+│       │   ├── crew.ts                         # Crew departure list, stop/boarding-point manifest & boarding toggle
 │       │   ├── errors.ts
 │       │   ├── fare-matrix.ts
 │       │   ├── index.ts
@@ -127,17 +171,20 @@ busOS/
 │       │   ├── client.ts
 │       │   └── server.ts
 │       ├── tenant/
+│       │   ├── agent-session.ts                # Agent Portal session & role permission helpers
 │       │   └── session.ts                      # Tenant + acting staff user context resolution under RLS
 │       └── validation/
 │           ├── coach.ts
 │           ├── engine.ts
 │           ├── index.ts
 │           ├── phase2.ts                       # Strict Zod schemas for layouts, routes/stops, boarding points & fare matrix
-│           └── phase3.ts                       # Strict Zod schemas for trips, POS locks/bookings, cancel & seat shift
+│           ├── phase3.ts                       # Strict Zod schemas for trips, POS locks/bookings, cancel & seat shift
+│           └── phase4.ts                       # Strict Zod schemas for B2B agents, wallet adjustments, ledger filters & crew boarding
 └── tests/
     ├── integration/
     │   ├── phase2-crud-rls.test.ts             # Phase 2 CRUD + multi-tenant RLS + Phase 1 interoperability tests
     │   ├── phase3-pos-and-bookings.test.ts     # Phase 3 trip scheduling, POS lock->confirm, cancel/CREDIT & seat shift RLS tests
+    │   ├── phase4-agents-and-crew.test.ts      # Phase 4 B2B agent wallet, commission, credit limits, refund & crew boarding RLS tests
     │   ├── reservation-engine.test.ts
     │   └── rls-isolation.test.ts
     ├── setup/
@@ -145,12 +192,13 @@ busOS/
     └── unit/
         ├── phase2-coach-and-fares.test.ts      # Presets, 2-cell sleepers, adjacency engine, pairs & Zod validation tests
         ├── phase3-validation-and-whatsapp.test.ts # Phase 3 Zod schemas & WhatsApp receipt URL tests
+        ├── phase4-validation-and-csv.test.ts   # Phase 4 Zod schemas, role helpers & RFC-4180 CSV export tests
         └── segment-and-adjacency.test.ts
 ```
 
 ---
 
-## 2. Phase 2 & Phase 3 Routes, Services & Components
+## 2. Phase 2, Phase 3 & Phase 4 Routes, Services & Components
 
 ### Dashboard Routes & Components
 
@@ -180,6 +228,30 @@ busOS/
   - `GET /api/bookings`, `POST /api/bookings`
   - `POST /api/bookings/[id]/cancel`
   - `POST /api/bookings/[id]/shift-seat`
+
+### Phase 4 Routes, Services & Components (B2B Agent Portal + Mobile-First Crew Boarding Chart)
+
+| Route | Component / Module | Capabilities |
+|---|---|---|
+| `/dashboard/agents` | `AgentsManager` (`src/components/agents/agents-manager.tsx`) | Admin/Branch Manager B2B agent CRUD (`credit_limit`, `commission_pct`, `is_active`), live Wallet Balance, Available Credit (`balance + credit_limit`), and Total Bookings derived strictly from `ledger_entries`; native `<dialog>` Wallet Recharge / Adjustment modal posting atomic `CREDIT` or `DEBIT` entries with UTR/reference ID and description. |
+| `/dashboard/agents/[agentId]/ledger` | `AgentLedgerStatement` (`src/components/agents/agent-ledger-statement.tsx`) | Immutable append-only ledger history with date-range, entry type (`CREDIT`/`DEBIT`), and PNR/UTR search filters; clickable PNR badges opening E-Ticket receipt; RFC-4180 CSV statement export (`?format=csv`). |
+| `/agent/book` | `AgentBookingPortal` (`src/components/agent/agent-booking-portal.tsx`), `AgentPortalHeader` (`src/components/agent/agent-portal-header.tsx`) | B2B Agent booking screen reusing `CoachSeatMap` + 5-min `acquireSeatLock` + `confirmBooking` (`channel = 'AGENT'`); live base fare, GST, gross fare, commission deduction (`base_fare * (commission_pct / 100)`), and net payable breakdown; atomic credit limit check raising `InsufficientAgentCreditError` (HTTP `402`). |
+| `/agent/ledger` | `AgentSelfLedger` (`src/components/agent/agent-self-ledger.tsx`) | Agent self-service wallet summary, bookings list with E-Ticket reprint & atomic net-refund cancellation, and downloadable CSV ledger statement strictly scoped to own `user_id` + `operator_id`. |
+| `/crew` | `CrewTripsList` (`src/components/crew/crew-trips-list.tsx`) | Mobile-first list of today's `SCHEDULED` / `DEPARTED` departures (with date & all-active toggles), bus number, route, driver phone link, and live boarding progress (`boardedCount / confirmedPassengersCount boarded`). |
+| `/crew/trips/[tripId]` | `CrewBoardingChart` (`src/components/crew/crew-boarding-chart.tsx`) | Strictly mobile-first boarding chart (`44px+` touch targets, zero horizontal scroll): grouped by Stop (`route_stops`) and Boarding Point, stop & boarded/no-show filters, instant search by seat code / last 4 digits of phone / PNR / name, one-tap `tel:` call button, optimistic one-tap **Boarded** toggle (`PATCH /api/trips/[id]/boarding`), and clean print-ready **Trip Manifest** (`@media print`). |
+
+- **Phase 4 Engine & Services**:
+  - `applyBookingLedgerPosting()` (`src/lib/engine/ledger.ts`): For `channel === 'AGENT'`, locks `users` + latest `ledger_entries` row (`FOR UPDATE`), calculates `commission = base_fare * (commission_pct / 100)` and `net_payable = total_fare - commission`, enforces `(balance + credit_limit) >= net_payable` (throwing `InsufficientAgentCreditError`), and inserts an immutable `DEBIT` entry recording gross, commission, and net debit.
+  - `cancelBooking()` (`src/lib/engine/booking-management.ts`): Reads original `:BOOKING` `DEBIT` entry so full & partial agent booking cancellations refund exact net debit (reversing commission proportionally).
+  - `adjustUserWallet()` (`src/lib/engine/ledger.ts`) & `src/lib/services/agents.ts`: `listAgentsWithSummary`, `getAgentSummaryById`, `createAgent`, `updateAgent`, `adjustAgentWalletService`, `getAgentLedgerStatement`, `formatLedgerStatementCsv`.
+  - `src/lib/services/crew.ts`: `listCrewTrips`, `getCrewTripManifest`, `togglePassengerBoarding`.
+  - `src/lib/tenant/agent-session.ts`: `resolveAgentPortalSession` + role helpers (`isOperatorManagerRole`, `isCrewAccessRole`, `isCounterPosRole`).
+- **Phase 4 API Route Handlers**:
+  - `GET/POST /api/agents`, `GET/PATCH /api/agents/[id]`, `POST /api/agents/[id]/wallet`, `GET /api/agents/[id]/ledger`
+  - `GET /api/agent/profile`, `POST /api/agent/switch`, `GET /api/agent/ledger`
+  - `GET /api/agent/trips/[id]/availability`, `POST/DELETE /api/agent/trips/[id]/locks`
+  - `GET/POST /api/agent/bookings`, `POST /api/agent/bookings/[id]/cancel`
+  - `GET /api/crew/trips`, `GET/PATCH /api/trips/[id]/boarding`
 
 ---
 
@@ -222,7 +294,7 @@ For all server-side queries, Server Actions, and Route Handlers:
 The test suite requires **no external PostgreSQL or Docker setup**. `tests/setup/postgres.ts` automatically boots an ephemeral `embedded-postgres` cluster in `os.tmpdir()`, runs `supabase/migrations/0001_initial_schema.sql`, and provisions the `busos_app` role.
 
 ```bash
-# Run full suite (Phase 1 + Phase 2 + Phase 3 unit & real PostgreSQL RLS integration tests)
+# Run full suite (Phase 1 + Phase 2 + Phase 3 + Phase 4 unit & real PostgreSQL RLS integration tests)
 npm test
 
 # Run pure unit tests only

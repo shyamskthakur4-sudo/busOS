@@ -114,13 +114,69 @@ export class InsufficientCreditError extends BusOSError {
     userId: string,
     requiredAmount: string,
     availablePurchasingPower: string,
+    options?: {
+      code?: string;
+      statusCode?: number;
+      message?: string;
+      details?: Record<string, unknown>;
+    },
   ) {
     super(
-      `Insufficient wallet balance/credit limit for user ${userId}: required ${requiredAmount}, available ${availablePurchasingPower}`,
-      'INSUFFICIENT_CREDIT',
-      402,
-      { userId, requiredAmount, availablePurchasingPower },
+      options?.message ??
+        `Insufficient wallet balance/credit limit for user ${userId}: required ${requiredAmount}, available ${availablePurchasingPower}`,
+      options?.code ?? 'INSUFFICIENT_CREDIT',
+      options?.statusCode ?? 402,
+      {
+        userId,
+        requiredAmount,
+        availablePurchasingPower,
+        ...(options?.details ?? {}),
+      },
     );
+  }
+}
+
+export class InsufficientAgentCreditError extends InsufficientCreditError {
+  constructor(
+    userId: string,
+    requiredAmount: string,
+    availablePurchasingPower: string,
+    details?: Record<string, unknown>,
+  ) {
+    super(userId, requiredAmount, availablePurchasingPower, {
+      code: 'INSUFFICIENT_AGENT_CREDIT',
+      statusCode: 402,
+      message: `Insufficient B2B agent credit limit for agent ${userId}: net payable ${requiredAmount}, available purchasing power ${availablePurchasingPower}`,
+      details,
+    });
+  }
+}
+
+export class DuplicateLedgerReferenceError extends BusOSError {
+  constructor(referenceId: string, entryType: 'CREDIT' | 'DEBIT') {
+    super(
+      `A ${entryType} ledger entry with reference "${referenceId}" already exists for this account`,
+      'DUPLICATE_LEDGER_REFERENCE',
+      409,
+      { referenceId, entryType },
+    );
+  }
+}
+
+export class PassengerNotFoundError extends BusOSError {
+  constructor(passengerId: string) {
+    super(
+      `Confirmed passenger ${passengerId} was not found on this trip for operator`,
+      'PASSENGER_NOT_FOUND',
+      404,
+      { passengerId },
+    );
+  }
+}
+
+export class ForbiddenRoleError extends BusOSError {
+  constructor(message = 'Your active role does not have permission for this operation') {
+    super(message, 'FORBIDDEN_ROLE', 403);
   }
 }
 

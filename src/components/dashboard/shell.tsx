@@ -2,7 +2,19 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bus, Grid3X3, Menu, Route, ShieldCheck, Ticket, X } from 'lucide-react';
+import {
+  BriefcaseBusiness,
+  Bus,
+  ClipboardCheck,
+  FileSpreadsheet,
+  Grid3X3,
+  Menu,
+  Route,
+  ShieldCheck,
+  Ticket,
+  Wallet,
+  X,
+} from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -34,6 +46,34 @@ const NAV_ITEMS = [
     description: 'PNR Search, Cancel & Shift',
     icon: Ticket,
     matchPrefix: '/dashboard/bookings',
+  },
+  {
+    href: '/dashboard/agents',
+    label: 'B2B Agents & Wallets',
+    description: 'Credit Limits & Ledgers',
+    icon: Wallet,
+    matchPrefix: '/dashboard/agents',
+  },
+] as const;
+
+const PORTAL_ITEMS = [
+  {
+    href: '/agent/book',
+    label: 'Agent Booking Portal',
+    description: 'B2B Seat Map & Net Fare',
+    icon: BriefcaseBusiness,
+  },
+  {
+    href: '/agent/ledger',
+    label: 'Agent Self-Statement',
+    description: 'Wallet, Credit & CSV',
+    icon: FileSpreadsheet,
+  },
+  {
+    href: '/crew',
+    label: 'Crew Boarding App',
+    description: 'Mobile Trip Chart',
+    icon: ClipboardCheck,
   },
 ] as const;
 
@@ -91,6 +131,39 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
     </ul>
   );
 
+  const portalNavContent = (
+    <div className="mt-5 border-t border-slate-200 pt-4">
+      <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        Role Portals
+      </p>
+      <ul className="space-y-1">
+        {PORTAL_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <li key={item.href}>
+              <Link
+                href={item.href}
+                onClick={() => setDrawerOpen(false)}
+                className="group flex items-center gap-2.5 rounded-md border border-transparent px-3 py-2 text-xs text-slate-700 transition-colors hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Icon
+                  className="size-4 shrink-0 text-slate-500 group-hover:text-slate-900"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{item.label}</span>
+                  <span className="block truncate text-[11px] text-slate-500">
+                    {item.description}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
   if (mobile) {
     return (
       <div className="lg:hidden">
@@ -133,6 +206,7 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
                 </button>
               </div>
               {navContent}
+              {portalNavContent}
             </nav>
           </div>
         )}
@@ -146,6 +220,7 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
         Operations
       </p>
       {navContent}
+      {portalNavContent}
     </nav>
   );
 }
@@ -175,7 +250,7 @@ export function SidebarFooter() {
           <span>PostgreSQL RLS Active</span>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-500">
-          Phase 3 · POS &amp; Dispatch
+          Phase 4 · B2B Agents &amp; Crew
         </p>
       </div>
       <Link

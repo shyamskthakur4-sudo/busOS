@@ -59,6 +59,8 @@ export interface BookingDetailRecord {
   channel: BookingChannel;
   totalFare: string;
   gstAmount: string;
+  netPaidAmount: string;
+  commissionAmount: string;
   refundedAmount: string;
   status: BookingStatus;
   createdAt: Date;
@@ -158,6 +160,7 @@ async function hydrateBookingsByRows(
 
   const ledgerByBooking = new Map<string, BookingLedgerSummary[]>();
   const refundedMinorByBooking = new Map<string, number>();
+  const netDebitedMinorByBooking = new Map<string, number>();
 
   for (const row of ledgerRes.rows) {
     const list = ledgerByBooking.get(row.booking_id) ?? [];
@@ -173,38 +176,51 @@ async function hydrateBookingsByRows(
     });
     ledgerByBooking.set(row.booking_id, list);
 
+    if (row.type === 'DEBIT' && row.reference_id.endsWith(':BOOKING')) {
+      netDebitedMinorByBooking.set(row.booking_id, toMinorUnits(row.amount));
+    }
+
     if (row.type === 'CREDIT' && row.reference_id.includes(':CANCEL:')) {
       const prev = refundedMinorByBooking.get(row.booking_id) ?? 0;
       refundedMinorByBooking.set(row.booking_id, prev + toMinorUnits(row.amount));
     }
   }
 
-  return rows.map((row) => ({
-    id: row.id,
-    operatorId: row.operator_id,
-    pnr: row.pnr,
-    tripId: row.trip_id,
-    travelDate: row.travel_date,
-    busNumber: row.bus_number,
-    tripStatus: row.trip_status,
-    routeId: row.route_id,
-    routeName: row.route_name,
-    fromStopIndex: Number(row.from_stop_index),
-    toStopIndex: Number(row.to_stop_index),
-    fromCity: row.from_city ?? `Stop ${row.from_stop_index}`,
-    toCity: row.to_city ?? `Stop ${row.to_stop_index}`,
-    bookedByUserId: row.booked_by_user_id,
-    bookedByUserName: row.booked_by_user_name,
-    channel: row.channel,
-    totalFare: row.total_fare,
-    gstAmount: row.gst_amount,
-    refundedAmount: fromMinorUnits(refundedMinorByBooking.get(row.id) ?? 0),
-    status: row.status,
-    createdAt:
-      row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
-    passengers: paxByBooking.get(row.id) ?? [],
-    ledgerEntries: ledgerByBooking.get(row.id) ?? [],
-  }));
+  return rows.map((row) => {
+    const grossMinor = toMinorUnits(row.total_fare);
+    const netMinor = netDebitedMinorByBooking.get(row.id) ?? grossMinor;
+    const commissionMinor =
+      row.channel === 'AGENT' ? Math.max(0, grossMinor - netMinor) : 0;
+
+    return {
+      id: row.id,
+      operatorId: row.operator_id,
+      pnr: row.pnr,
+      tripId: row.trip_id,
+      travelDate: row.travel_date,
+      busNumber: row.bus_number,
+      tripStatus: row.trip_status,
+      routeId: row.route_id,
+      routeName: row.route_name,
+      fromStopIndex: Number(row.from_stop_index),
+      toStopIndex: Number(row.to_stop_index),
+      fromCity: row.from_city ?? `Stop ${row.from_stop_index}`,
+      toCity: row.to_city ?? `Stop ${row.to_stop_index}`,
+      bookedByUserId: row.booked_by_user_id,
+      bookedByUserName: row.booked_by_user_name,
+      channel: row.channel,
+      totalFare: row.total_fare,
+      gstAmount: row.gst_amount,
+      netPaidAmount: fromMinorUnits(netMinor),
+      commissionAmount: fromMinorUnits(commissionMinor),
+      refundedAmount: fromMinorUnits(refundedMinorByBooking.get(row.id) ?? 0),
+      status: row.status,
+      createdAt:
+        row.created_at instanceof Date ? row.created_at : new Date(row.created_at),
+      passengers: paxByBooking.get(row.id) ?? [],
+      ledgerEntries: ledgerByBooking.get(row.id) ?? [],
+    };
+  });
 }
 
 const BOOKING_SEARCH_SELECT = `
@@ -243,6 +259,7 @@ export async function searchBookings(
   context: {
     operatorId: string;
     query?: SearchBookingsQueryInput;
+    bookedByUserId?: string;
     userId?: string;
     userRole?: UserRole;
   },
@@ -309,6 +326,16 @@ export async function searchBookings(
       if (q.tripId) {
         conditions.push(`b.trip_id = $${idx}::uuid`);
         params.push(q.tripId);
+        idx += 1;
+      }
+
+      if (context.bookedByUserId) {
+        const userParsed = uuidSchema.safeParse(context.bookedByUserId);
+        if (!userParsed.success) {
+          throw new ValidationError('Invalid bookedByUserId filter UUID');
+        }
+        conditions.push(`b.booked_by_user_id = $${idx}::uuid`);
+        params.push(userParsed.data);
         idx += 1;
       }
 
