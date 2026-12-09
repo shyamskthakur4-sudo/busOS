@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,8 @@ import type { CoachGridCell, OperatorSettings } from '@/lib/engine/types';
 export interface TestPostgresContext {
   adminPool: Pool;
   appPool: Pool;
+  adminConnectionString: string;
+  appConnectionString: string;
   cleanup: () => Promise<void>;
 }
 
@@ -30,9 +32,12 @@ async function getAvailablePort(): Promise<number> {
 }
 
 export async function createTestPostgres(): Promise<TestPostgresContext> {
-  const migrationSql = readFileSync(
-    resolve(process.cwd(), 'supabase/migrations/0001_initial_schema.sql'),
-    'utf8',
+  const migrationsDir = resolve(process.cwd(), 'supabase/migrations');
+  const migrationFiles = readdirSync(migrationsDir)
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+  const migrationSqls = migrationFiles.map((file) =>
+    readFileSync(join(migrationsDir, file), 'utf8'),
   );
 
   const port = await getAvailablePort();
@@ -52,7 +57,9 @@ export async function createTestPostgres(): Promise<TestPostgresContext> {
   const adminConnectionString = `postgresql://postgres:busos_test_password@127.0.0.1:${port}/postgres`;
   const adminPool = new Pool({ connectionString: adminConnectionString, max: 10 });
 
-  await adminPool.query(migrationSql);
+  for (const sql of migrationSqls) {
+    await adminPool.query(sql);
+  }
   await adminPool.query(`
     DO $$
     BEGIN
@@ -73,6 +80,8 @@ export async function createTestPostgres(): Promise<TestPostgresContext> {
   return {
     adminPool,
     appPool,
+    adminConnectionString,
+    appConnectionString,
     cleanup: async () => {
       await appPool.end();
       await adminPool.end();

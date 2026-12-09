@@ -8,7 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { ArrowRight, CheckCircle2, Clock, Database, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Database, Lock, ShieldCheck } from 'lucide-react';
 
 const PHASE_ONE_MODULES = [
   {
@@ -53,10 +53,15 @@ const ROADMAP = [
   {
     phase: 'Phase 4',
     title: 'B2B Agent Credit Portal, Commission Engine & Crew Boarding App',
-    status: 'ACTIVE',
+    status: 'READY',
     href: '/dashboard/agents',
   },
-  { phase: 'Phase 5', title: 'White-Label D2C Storefront & GDS REST API v1', status: 'PENDING' },
+  {
+    phase: 'Phase 5',
+    title: 'White-Label D2C Storefront & Public GDS REST API v1',
+    status: 'ACTIVE',
+    href: '/dashboard/gds',
+  },
 ] as const;
 
 export default function HomePage() {
@@ -87,8 +92,11 @@ export default function HomePage() {
           <div className="flex items-center gap-3">
             <Badge variant="available">
               <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              Phase 4 B2B Agents &amp; Crew Active
+              Phase 5 D2C &amp; GDS v1 Active
             </Badge>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/gds">GDS Console</Link>
+            </Button>
             <Button asChild variant="outline" size="sm">
               <Link href="/crew">Crew App</Link>
             </Button>
@@ -127,7 +135,7 @@ export default function HomePage() {
               <CardDescription>PostgreSQL Row-Level Security</CardDescription>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground">
-              All 11 schema tables enforce <code className="font-mono text-foreground">operator_id</code>{' '}
+              All 13 schema tables enforce <code className="font-mono text-foreground">operator_id</code>{' '}
               boundaries via <code className="font-mono text-foreground">FORCE ROW LEVEL SECURITY</code>.
             </CardContent>
           </Card>
@@ -231,7 +239,7 @@ export default function HomePage() {
                       <CheckCircle2 className="size-3" aria-hidden="true" />
                       Completed
                     </Badge>
-                  ) : item.status === 'ACTIVE' ? (
+                  ) : (
                     <div className="flex items-center gap-2">
                       <Badge variant="available">
                         <CheckCircle2 className="size-3" aria-hidden="true" />
@@ -241,11 +249,6 @@ export default function HomePage() {
                         <Link href={item.href}>Open →</Link>
                       </Button>
                     </div>
-                  ) : (
-                    <Badge variant="secondary">
-                      <Clock className="size-3" aria-hidden="true" />
-                      Awaiting Approval
-                    </Badge>
                   )}
                 </li>
               ))}

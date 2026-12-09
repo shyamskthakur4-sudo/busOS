@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { getPool, withTenantTransaction } from '@/db';
 import { ValidationError } from '@/lib/engine/errors';
-import type { OperatorSettings, UserRole } from '@/lib/engine/types';
+import type { BookingChannel, OperatorSettings, UserRole } from '@/lib/engine/types';
 import { createOperatorSchema, uuidSchema, type CreateOperatorInput } from '@/lib/validation';
 import { DuplicateOperatorSlugError } from './errors';
 
@@ -257,6 +258,164 @@ export async function resolveActingOperatorUser(
         ) VALUES ($1, 'COUNTER_CLERK', 'Counter Clerk', '9000000000', 0.00, 0.00, 0.00, true)
         RETURNING id, full_name, role`,
         [opParsed.data],
+      );
+      return {
+        id: inserted.rows[0].id,
+        fullName: inserted.rows[0].full_name,
+        role: inserted.rows[0].role,
+      };
+    },
+  );
+}
+
+export interface PublicOperatorProfile {
+  id: string;
+  name: string;
+  slug: string;
+  gstNumber: string | null;
+  domain: string | null;
+  settings: OperatorSettings;
+}
+
+/**
+ * Resolves public-facing operator metadata by `slug` (for D2C storefront `/book/[operatorSlug]`).
+ */
+export async function getPublicOperatorBySlug(
+  slug: string,
+  pool: Pool = getPool(),
+): Promise<PublicOperatorProfile | null> {
+  const normalized = slug.trim().toLowerCase();
+  if (!/^[a-z0-9-]+$/.test(normalized)) {
+    return null;
+  }
+
+  return withTenantTransaction(
+    pool,
+    { operatorId: '', userRole: 'SUPER_ADMIN', readOnly: true },
+    async (client) => {
+      const res = await client.query<DbOperatorRow>(
+        `SELECT id, name, slug, gst_number, domain, settings_json, created_at
+         FROM operators
+         WHERE lower(slug) = $1
+         LIMIT 1`,
+        [normalized],
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+        gstNumber: row.gst_number,
+        domain: row.domain,
+        settings: row.settings_json ?? {},
+      };
+    },
+  );
+}
+
+/**
+ * Resolves (or lazily provisions under tenant RLS) a dedicated channel service actor
+ * row in `users` for D2C storefront or GDS REST API reservations & double-entry ledger rows.
+ */
+export async function resolveChannelActorUser(
+  context: {
+    operatorId: string;
+    channel: Extract<BookingChannel, 'D2C' | 'GDS_API'>;
+  },
+  pool: Pool = getPool(),
+): Promise<ActingOperatorUser> {
+  const opParsed = uuidSchema.safeParse(context.operatorId);
+  if (!opParsed.success) {
+    throw new ValidationError('Invalid operatorId UUID');
+  }
+
+  const actorName =
+    context.channel === 'D2C' ? 'D2C Online Storefront' : 'GDS API Gateway';
+
+  const existing = await withTenantTransaction(
+    pool,
+    {
+      operatorId: opParsed.data,
+      userRole: 'OPERATOR_ADMIN',
+      readOnly: true,
+    },
+    async (client) => {
+      const res = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `SELECT id, full_name, role
+         FROM users
+         WHERE operator_id = $1
+           AND is_active = true
+           AND full_name = $2
+           AND role IN ('COUNTER_CLERK', 'BRANCH_MANAGER', 'OPERATOR_ADMIN')
+         ORDER BY created_at ASC
+         LIMIT 1`,
+        [opParsed.data, actorName],
+      );
+      return res.rows[0] ?? null;
+    },
+  );
+
+  if (existing) {
+    return {
+      id: existing.id,
+      fullName: existing.full_name,
+      role: existing.role,
+    };
+  }
+
+  const lockDigest = createHash('sha256')
+    .update(`channel-actor:${opParsed.data}:${context.channel}`)
+    .digest();
+  const lockKey1 = lockDigest.readInt32BE(0);
+  const lockKey2 = lockDigest.readInt32BE(4);
+
+  return withTenantTransaction(
+    pool,
+    {
+      operatorId: opParsed.data,
+      userRole: 'OPERATOR_ADMIN',
+    },
+    async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [lockKey1, lockKey2]);
+
+      const retryRes = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `SELECT id, full_name, role
+         FROM users
+         WHERE operator_id = $1
+           AND is_active = true
+           AND full_name = $2
+           AND role IN ('COUNTER_CLERK', 'BRANCH_MANAGER', 'OPERATOR_ADMIN')
+         ORDER BY created_at ASC
+         LIMIT 1`,
+        [opParsed.data, actorName],
+      );
+      if (retryRes.rows[0]) {
+        return {
+          id: retryRes.rows[0].id,
+          fullName: retryRes.rows[0].full_name,
+          role: retryRes.rows[0].role,
+        };
+      }
+
+      const inserted = await client.query<{
+        id: string;
+        full_name: string;
+        role: UserRole;
+      }>(
+        `INSERT INTO users (
+          operator_id, role, full_name, phone, wallet_balance, credit_limit, commission_pct, is_active
+        ) VALUES ($1, 'COUNTER_CLERK', $2, '9000000000', 0.00, 0.00, 0.00, true)
+        RETURNING id, full_name, role`,
+        [opParsed.data, actorName],
       );
       return {
         id: inserted.rows[0].id,

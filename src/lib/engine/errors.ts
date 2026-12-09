@@ -209,3 +209,34 @@ export class SeatAlreadyCancelledError extends BusOSError {
     );
   }
 }
+
+export class GdsUnauthorizedError extends BusOSError {
+  constructor(
+    message = 'Invalid or missing GDS API key',
+    code: 'UNAUTHORIZED' | 'INVALID_API_KEY' | 'API_KEY_REVOKED' = 'UNAUTHORIZED',
+  ) {
+    super(message, code, 401);
+  }
+}
+
+export class GdsApiKeyNotFoundError extends BusOSError {
+  constructor(keyId: string) {
+    super(`GDS API key ${keyId} was not found for operator`, 'GDS_API_KEY_NOT_FOUND', 404, {
+      keyId,
+    });
+  }
+}
+
+export class MissingIdempotencyKeyError extends BusOSError {
+  constructor(message = 'Idempotency-Key header is required for mutating GDS requests') {
+    super(message, 'MISSING_IDEMPOTENCY_KEY', 400);
+  }
+}
+
+export class IdempotencyKeyConflictError extends BusOSError {
+  constructor(
+    message = 'Idempotency-Key was already used with a different request payload or endpoint',
+  ) {
+    super(message, 'IDEMPOTENCY_KEY_CONFLICT', 409);
+  }
+}

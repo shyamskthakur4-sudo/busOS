@@ -68,7 +68,7 @@ export interface BookingDetailRecord {
   ledgerEntries: BookingLedgerSummary[];
 }
 
-interface DbBookingSearchRow {
+export interface DbBookingSearchRow {
   id: string;
   operator_id: string;
   pnr: string;
@@ -91,7 +91,7 @@ interface DbBookingSearchRow {
   created_at: Date | string;
 }
 
-async function hydrateBookingsByRows(
+export async function hydrateBookingsByRows(
   client: import('pg').PoolClient,
   operatorId: string,
   rows: DbBookingSearchRow[],
@@ -223,7 +223,7 @@ async function hydrateBookingsByRows(
   });
 }
 
-const BOOKING_SEARCH_SELECT = `
+export const BOOKING_SEARCH_SELECT = `
   SELECT
     b.id,
     b.operator_id,

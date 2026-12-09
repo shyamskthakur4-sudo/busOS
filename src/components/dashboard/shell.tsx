@@ -7,6 +7,7 @@ import {
   Bus,
   ClipboardCheck,
   FileSpreadsheet,
+  Globe,
   Grid3X3,
   Menu,
   Route,
@@ -53,6 +54,13 @@ const NAV_ITEMS = [
     description: 'Credit Limits & Ledgers',
     icon: Wallet,
     matchPrefix: '/dashboard/agents',
+  },
+  {
+    href: '/dashboard/gds',
+    label: 'GDS & D2C Storefront',
+    description: 'API Keys & White-Label',
+    icon: Globe,
+    matchPrefix: '/dashboard/gds',
   },
 ] as const;
 
@@ -250,7 +258,7 @@ export function SidebarFooter() {
           <span>PostgreSQL RLS Active</span>
         </div>
         <p className="mt-0.5 text-[11px] text-slate-500">
-          Phase 4 · B2B Agents &amp; Crew
+          Phase 5 · D2C Storefront &amp; GDS v1
         </p>
       </div>
       <Link

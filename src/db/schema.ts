@@ -407,3 +407,55 @@ export const ledgerEntries = pgTable(
     check('ledger_entries_amount_pos', sql`${t.amount} > 0`),
   ],
 );
+
+export const gdsApiKeys = pgTable(
+  'gds_api_keys',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    operatorId: uuid('operator_id')
+      .notNull()
+      .references(() => operators.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    keyPrefix: text('key_prefix').notNull(),
+    keyHash: text('key_hash').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('gds_api_keys_key_hash_uniq').on(t.keyHash),
+    index('idx_gds_api_keys_operator_active').on(t.operatorId, t.isActive, t.createdAt),
+    check('gds_api_keys_name_nonempty', sql`char_length(trim(${t.name})) > 0`),
+    check('gds_api_keys_prefix_nonempty', sql`char_length(trim(${t.keyPrefix})) > 0`),
+    check('gds_api_keys_key_hash_sha256_chk', sql`char_length(${t.keyHash}) = 64`),
+  ],
+);
+
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    operatorId: uuid('operator_id')
+      .notNull()
+      .references(() => operators.id, { onDelete: 'cascade' }),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestPath: text('request_path').notNull(),
+    requestHash: text('request_hash').notNull(),
+    responseStatus: integer('response_status').notNull(),
+    responseBodyJson: jsonb('response_body_json')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    unique('idempotency_keys_operator_key_uniq').on(t.operatorId, t.idempotencyKey),
+    index('idx_idempotency_keys_operator_expires').on(t.operatorId, t.expiresAt),
+    check('idempotency_keys_key_nonempty', sql`char_length(trim(${t.idempotencyKey})) > 0`),
+    check('idempotency_keys_hash_sha256_chk', sql`char_length(${t.requestHash}) = 64`),
+    check(
+      'idempotency_keys_status_range',
+      sql`${t.responseStatus} >= 100 AND ${t.responseStatus} <= 599`,
+    ),
+  ],
+);

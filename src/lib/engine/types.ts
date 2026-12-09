@@ -159,6 +159,8 @@ export interface ConfirmBookingInput {
   passengers: BookingPassengerInput[];
   /** Optional explicit lock IDs to verify/consume for this booking */
   lockIds?: string[];
+  /** When true, any active overlapping lock on requested seats must be listed in `lockIds` */
+  enforceProvidedLockIds?: boolean;
 }
 
 export interface ConfirmedPassengerRecord {

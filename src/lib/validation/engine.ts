@@ -98,6 +98,7 @@ export const confirmBookingSchema = z
         },
       ),
     lockIds: z.array(uuidSchema).min(1).optional(),
+    enforceProvidedLockIds: z.boolean().optional(),
   })
   .refine((v) => v.toStopIndex > v.fromStopIndex, {
     message: 'toStopIndex must be greater than fromStopIndex',

@@ -7,3 +7,5 @@ export * from './trips';
 export * from './bookings';
 export * from './agents';
 export * from './crew';
+export * from './gds';
+export * from './public-booking';

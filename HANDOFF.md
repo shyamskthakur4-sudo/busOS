@@ -1,6 +1,6 @@
-# BusOS Phase 1, Phase 2, Phase 3 & Phase 4 Handoff
+# BusOS Phase 1, Phase 2, Phase 3, Phase 4 & Phase 5 Handoff
 
-## 1. Folder Structure (Phase 1 + Phase 2 + Phase 3 + Phase 4)
+## 1. Folder Structure (Phase 1 – Phase 5)
 
 ```text
 busOS/
@@ -21,12 +21,18 @@ busOS/
 ├── vitest.config.mts
 ├── supabase/
 │   └── migrations/
-│       └── 0001_initial_schema.sql
+│       ├── 0001_initial_schema.sql             # 11 core multi-tenant tables + RLS + ledger triggers
+│       └── 0002_gds_and_idempotency.sql        # Additive Phase 5 tables: gds_api_keys & idempotency_keys + RLS
 ├── src/
+│   ├── proxy.ts                                # Next.js 16 Proxy (replaces deprecated middleware.ts) for <operatorSlug>.<domain> -> /book/<operatorSlug>
 │   ├── app/
 │   │   ├── globals.css
 │   │   ├── layout.tsx
 │   │   ├── page.tsx                            # System overview + Phased Roadmap & Portal CTAs
+│   │   ├── book/[operatorSlug]/                # White-Label Operator D2C Storefront (Phase 5)
+│   │   │   ├── layout.tsx                      # Porcelain/obsidian storefront header & dynamic branding
+│   │   │   ├── page.tsx                        # Trip search, CoachSeatMap, 5-min lock, Payment Hook & PNR receipt
+│   │   │   └── ticket/page.tsx                 # Public PNR + Phone ticket lookup, print & WhatsApp share
 │   │   ├── agent/                              # B2B Agent Portal (Phase 4)
 │   │   │   ├── layout.tsx                      # Agent portal shell, active agent switcher & live credit bar
 │   │   │   ├── page.tsx                        # Redirects /agent -> /agent/book
@@ -60,24 +66,45 @@ busOS/
 │   │   │   │       └── shift-seat/route.ts     # POST atomic seat A -> seat B shift
 │   │   │   ├── crew/
 │   │   │   │   └── trips/route.ts              # GET today/active crew trips with boarding progress
+│   │   │   ├── gds/
+│   │   │   │   └── keys/
+│   │   │   │       ├── route.ts                # GET/POST operator GDS API keys (SHA-256 hash only)
+│   │   │   │       └── [id]/route.ts           # DELETE revoke GDS API key
 │   │   │   ├── layouts/
 │   │   │   │   ├── route.ts                    # GET/POST /api/layouts (Zod + RLS)
 │   │   │   │   └── [id]/route.ts               # GET/PUT/DELETE /api/layouts/[id]
 │   │   │   ├── operators/
 │   │   │   │   ├── route.ts                    # GET/POST /api/operators
 │   │   │   │   └── switch/route.ts             # POST /api/operators/switch
+│   │   │   ├── public/book/[operatorSlug]/     # White-Label D2C Storefront APIs (Phase 5)
+│   │   │   │   ├── bookings/route.ts           # POST confirm D2C booking (channel='D2C', lock ownership enforced)
+│   │   │   │   ├── ticket/route.ts             # GET PNR + Phone ticket lookup
+│   │   │   │   └── trips/
+│   │   │   │       ├── route.ts                # GET scheduled trips by city & date
+│   │   │   │       └── [tripId]/
+│   │   │   │           ├── availability/route.ts # GET live segment seat map
+│   │   │   │           └── locks/route.ts      # POST acquire 5-min hold / DELETE release owned lockIds
 │   │   │   ├── routes/
 │   │   │   │   ├── route.ts                    # GET/POST /api/routes (Zod + RLS)
 │   │   │   │   └── [id]/
 │   │   │   │       ├── route.ts                # GET/PUT/DELETE /api/routes/[id]
 │   │   │   │       └── fares/route.ts          # GET/PUT /api/routes/[id]/fares
-│   │   │   └── trips/
-│   │   │       ├── route.ts                    # GET occupancy / POST single & bulk 7-day schedule
-│   │   │       └── [id]/
-│   │   │           ├── route.ts                # GET POS detail / PATCH trip dispatch updates
-│   │   │           ├── availability/route.ts   # GET live segment seat availability (10s polling)
-│   │   │           ├── boarding/route.ts       # GET manifest / PATCH one-tap is_boarded toggle
-│   │   │           └── locks/route.ts          # POST acquire 5-min TTL lock / DELETE release own locks
+│   │   │   ├── trips/
+│   │   │   │   ├── route.ts                    # GET occupancy / POST single & bulk 7-day schedule
+│   │   │   │   └── [id]/
+│   │   │   │       ├── route.ts                # GET POS detail / PATCH trip dispatch updates
+│   │   │   │       ├── availability/route.ts   # GET live segment seat availability (10s polling)
+│   │   │   │       ├── boarding/route.ts       # GET manifest / PATCH one-tap is_boarded toggle
+│   │   │   │       └── locks/route.ts          # POST acquire 5-min TTL lock / DELETE release own locks
+│   │   │   └── v1/gds/                         # Public GDS REST API v1 (x-api-key + Idempotency-Key)
+│   │   │       ├── bookings/
+│   │   │       │   ├── route.ts                # POST confirm GDS booking (channel='GDS_API')
+│   │   │       │   └── [pnr]/cancel/route.ts   # POST atomic cancel by PNR + CREDIT refund
+│   │   │       └── trips/
+│   │   │           ├── route.ts                # GET trips?from=&to=&date=
+│   │   │           └── [tripId]/
+│   │   │               ├── availability/route.ts # GET full seat map + ladies_only flags
+│   │   │               └── locks/route.ts      # POST acquire 5-min TTL seat lock
 │   │   └── dashboard/
 │   │       ├── actions.ts                      # Server Actions (Zod + RLS + revalidatePath)
 │   │       ├── layout.tsx                      # Persistent sidebar shell + Active Operator Top Bar
@@ -86,6 +113,7 @@ busOS/
 │   │       │   ├── page.tsx                    # Agents directory, credit limits & wallet modal
 │   │       │   └── [agentId]/ledger/page.tsx   # Immutable ledger statement & CSV export
 │   │       ├── bookings/page.tsx               # Booking Management, Cancel/Refund & Seat Shift route
+│   │       ├── gds/page.tsx                    # GDS Developer Console & D2C Storefront URLs (Phase 5)
 │   │       ├── layouts/page.tsx                # Visual Coach Layout Builder route
 │   │       ├── routes/
 │   │       │   ├── page.tsx                    # Route & Multi-Station Stops Manager route
@@ -95,206 +123,126 @@ busOS/
 │   │           └── [tripId]/pos/page.tsx       # High-Speed Counter POS Booking Screen route
 │   ├── components/
 │   │   ├── agent/                              # Phase 4 B2B Agent Portal UI
-│   │   │   ├── agent-booking-portal.tsx        # Agent seat booking, commission preview & locks
-│   │   │   ├── agent-portal-guard.tsx          # Agent provisioning / role access guard card
-│   │   │   ├── agent-portal-header.tsx         # Agent navigation, live balance & agent switcher
-│   │   │   └── agent-self-ledger.tsx           # Agent bookings list, cancel/refund & statement
 │   │   ├── agents/                             # Phase 4 Admin Agent Management UI
-│   │   │   ├── agent-ledger-statement.tsx      # Shared filterable ledger statement + CSV + PNR ticket
-│   │   │   └── agents-manager.tsx              # Create/Edit B2B agents + Wallet CREDIT/DEBIT modal
+│   │   ├── book/                               # Phase 5 White-Label D2C Storefront UI
+│   │   │   ├── d2c-storefront.tsx              # Apple/Polestar-clean search, CoachSeatMap, payment hook & ticket
+│   │   │   ├── d2c-ticket-card.tsx             # Printable E-Ticket card & WhatsApp share
+│   │   │   └── d2c-ticket-lookup.tsx           # Public PNR + Phone lookup screen
 │   │   ├── bookings/
-│   │   │   └── bookings-manager.tsx            # PNR/Phone/Date search, Cancel modal & Seat Shift map
 │   │   ├── crew/                               # Phase 4 Mobile-First Crew Boarding UI
-│   │   │   ├── crew-boarding-chart.tsx         # Stop/boarding-point manifest, 44px+ toggles & print
-│   │   │   └── crew-trips-list.tsx             # Today's departures with live boarding progress
 │   │   ├── dashboard/
-│   │   │   ├── operator-topbar.tsx             # Active Operator badge, tenant switcher & create dialog
-│   │   │   ├── shell.tsx                       # Persistent sidebar nav + mobile drawer + footer
-│   │   │   └── tenant-guard.tsx                # Honest DB setup / initial operator onboarding card
 │   │   ├── fares/
-│   │   │   └── fare-matrix-editor.tsx          # Spreadsheet fare table + Bulk Apply (per-km & multiplier)
+│   │   ├── gds/                                # Phase 5 GDS Developer Console UI
+│   │   │   └── gds-console.tsx                 # One-time API key modal, key management & curl quick-start
 │   │   ├── layouts/
-│   │   │   └── coach-layout-builder.tsx        # Deck toggle, 2D drag-paint canvas, presets & inspector
 │   │   ├── pos/
-│   │   │   ├── coach-seat-map.tsx              # Reusable grid_json Lower/Upper interactive seat map
-│   │   │   ├── pos-terminal.tsx                # High-speed POS: segment bar, 10s poll, timers & drawer
-│   │   │   └── ticket-receipt-dialog.tsx       # Printable E-Ticket Receipt & WhatsApp Share modal
 │   │   ├── providers/
-│   │   │   └── query-provider.tsx
 │   │   ├── routes/
-│   │   │   └── routes-manager.tsx              # Route CRUD + drag/arrow stop reorder + boarding points
 │   │   ├── trips/
-│   │   │   └── trip-scheduler.tsx              # Trip scheduling, Bulk Schedule 7 Days & live occupancy
 │   │   └── ui/
-│   │       ├── badge.tsx
-│   │       ├── button.tsx
-│   │       ├── card.tsx
-│   │       ├── input.tsx
-│   │       ├── label.tsx
-│   │       └── select.tsx
 │   ├── db/
 │   │   ├── index.ts                            # PostgreSQL Pool, Drizzle client & withTenantTransaction()
-│   │   └── schema.ts                           # Strictly typed Drizzle ORM schema (all 11 tables)
+│   │   └── schema.ts                           # Strictly typed Drizzle ORM schema (13 tables)
 │   └── lib/
 │       ├── utils.ts
-│       ├── coach/
-│       │   └── engine.ts                       # Presets (36-berth, 45-seat, combo), grid painting, L/U auto-numbering & adjacent_seat_code computation
+│       ├── coach/engine.ts
 │       ├── engine/                             # Core Reservation & Ledger Engine
 │       │   ├── availability.ts
-│       │   ├── booking-management.ts           # Transactional cancelBooking (net CREDIT refund) & shiftBookingSeat
-│       │   ├── booking.ts                      # confirmBooking with agent commission & net debit
-│       │   ├── errors.ts                       # Includes InsufficientAgentCreditError, DuplicateLedgerReferenceError, PassengerNotFoundError
+│       │   ├── booking-management.ts           # cancelBooking / cancelBookingInTx & shiftBookingSeat
+│       │   ├── booking.ts                      # confirmBooking / confirmBookingInTx (enforceProvidedLockIds)
+│       │   ├── errors.ts                       # Includes GdsUnauthorizedError, IdempotencyKeyConflictError, etc.
 │       │   ├── index.ts
-│       │   ├── ledger.ts                       # Double-entry booking debit/credit, agent commission, wallet adjustments & refunds
-│       │   ├── locking.ts
+│       │   ├── ledger.ts
+│       │   ├── locking.ts                      # acquireSeatLock / acquireSeatLockInTx, releaseSeatLock
 │       │   ├── pnr.ts
 │       │   ├── segment.ts
 │       │   └── types.ts
-│       ├── fares/
-│       │   └── pairs.ts                        # Forward segment pair generator (from < to) & per-km bulk pricing
+│       ├── fares/pairs.ts
 │       ├── http/
-│       │   └── api-response.ts                 # Typed error-to-HTTP, ActionResult & agentSessionErrorResponse helpers
-│       ├── pos/
-│       │   └── receipt.ts                      # WhatsApp share URL & phone normalization helpers
+│       │   ├── api-response.ts
+│       │   └── gds-route.ts                    # Strict JSON body & integer query param helpers for GDS v1
+│       ├── pos/receipt.ts
+│       ├── routing/
+│       │   └── subdomain.ts                    # Pure <operatorSlug>.<domain> -> /book/<operatorSlug> resolver
 │       ├── services/                           # RLS-enforced PostgreSQL Services
-│       │   ├── agents.ts                       # Agent CRUD, ledger-derived summaries, wallet adjustments & CSV export
-│       │   ├── bookings.ts                     # PNR/phone/date/user search, hydration & safe lock release
+│       │   ├── agents.ts
+│       │   ├── bookings.ts
 │       │   ├── coach-layouts.ts
-│       │   ├── crew.ts                         # Crew departure list, stop/boarding-point manifest & boarding toggle
+│       │   ├── crew.ts
 │       │   ├── errors.ts
 │       │   ├── fare-matrix.ts
+│       │   ├── gds.ts                          # GDS SHA-256 auth, key CRUD & atomic idempotency engine
 │       │   ├── index.ts
-│       │   ├── operators.ts                    # Tenant directory, creation & resolveActingOperatorUser
+│       │   ├── operators.ts                    # Includes getPublicOperatorBySlug & resolveChannelActorUser
+│       │   ├── public-booking.ts               # Shared segment trip search, D2C checkout & PNR+Phone lookup
 │       │   ├── routes.ts
-│       │   └── trips.ts                        # Trip occupancy queries, single/bulk scheduling & POS detail
+│       │   └── trips.ts
 │       ├── supabase/
-│       │   ├── client.ts
-│       │   └── server.ts
 │       ├── tenant/
-│       │   ├── agent-session.ts                # Agent Portal session & role permission helpers
-│       │   └── session.ts                      # Tenant + acting staff user context resolution under RLS
 │       └── validation/
 │           ├── coach.ts
 │           ├── engine.ts
 │           ├── index.ts
-│           ├── phase2.ts                       # Strict Zod schemas for layouts, routes/stops, boarding points & fare matrix
-│           ├── phase3.ts                       # Strict Zod schemas for trips, POS locks/bookings, cancel & seat shift
-│           └── phase4.ts                       # Strict Zod schemas for B2B agents, wallet adjustments, ledger filters & crew boarding
+│           ├── phase2.ts
+│           ├── phase3.ts
+│           ├── phase4.ts
+│           └── phase5.ts                       # Strict Zod schemas for GDS v1 & D2C public endpoints
 └── tests/
     ├── integration/
-    │   ├── phase2-crud-rls.test.ts             # Phase 2 CRUD + multi-tenant RLS + Phase 1 interoperability tests
-    │   ├── phase3-pos-and-bookings.test.ts     # Phase 3 trip scheduling, POS lock->confirm, cancel/CREDIT & seat shift RLS tests
-    │   ├── phase4-agents-and-crew.test.ts      # Phase 4 B2B agent wallet, commission, credit limits, refund & crew boarding RLS tests
+    │   ├── phase2-crud-rls.test.ts
+    │   ├── phase3-pos-and-bookings.test.ts
+    │   ├── phase4-agents-and-crew.test.ts
+    │   ├── phase5-gds-and-d2c.test.ts          # GDS SHA-256 auth, idempotency replay/409, RLS & D2C E2E tests
     │   ├── reservation-engine.test.ts
     │   └── rls-isolation.test.ts
     ├── setup/
-    │   └── postgres.ts                         # Real PostgreSQL test harness (embedded-postgres + busos_app role)
+    │   └── postgres.ts                         # Real PostgreSQL test harness (runs 0001 + 0002 migrations + busos_app role)
     └── unit/
-        ├── phase2-coach-and-fares.test.ts      # Presets, 2-cell sleepers, adjacency engine, pairs & Zod validation tests
-        ├── phase3-validation-and-whatsapp.test.ts # Phase 3 Zod schemas & WhatsApp receipt URL tests
-        ├── phase4-validation-and-csv.test.ts   # Phase 4 Zod schemas, role helpers & RFC-4180 CSV export tests
+        ├── phase2-coach-and-fares.test.ts
+        ├── phase3-validation-and-whatsapp.test.ts
+        ├── phase4-validation-and-csv.test.ts
+        ├── phase5-subdomain-and-gds-validation.test.ts
         └── segment-and-adjacency.test.ts
 ```
 
 ---
 
-## 2. Phase 2, Phase 3 & Phase 4 Routes, Services & Components
+## 2. Phase 2 – Phase 5 Routes, Services & Components
 
-### Dashboard Routes & Components
+### Phase 5 Deliverables: White-Label D2C Storefront, GDS Console & Public GDS API v1
 
-| Route | Component / Module | Capabilities |
+| Route / Endpoint | Module | Capabilities |
 |---|---|---|
-| `/dashboard/layouts` | `CoachLayoutBuilder` (`src/components/layouts/coach-layout-builder.tsx`) | `LOWER`/`UPPER` deck tabs, interactive click & drag 2D grid (`SEATER`, vertical `2×1` & horizontal `1×2` `SLEEPER`, `AISLE`, `EMPTY`), 3 presets, `L1..`/`U1..` auto-numbering, automatic `adjacent_seat_code` computation, Zod validation, and `coach_layouts` CRUD. |
-| `/dashboard/routes` | `RoutesManager` (`src/components/routes/routes-manager.tsx`) | Create/edit/toggle/delete routes linked to saved `coach_layout_id`, ordered stops (`stop_index: 0, 1, 2...`), arrival/departure offsets, dynamic `boarding_points_json`, and atomic `route_stops` persistence. |
-| `/dashboard/routes/[id]/fares` | `FareMatrixEditor` (`src/components/fares/fare-matrix-editor.tsx`) | Auto-generates every valid forward segment pair `(from_stop_index < to_stop_index)`, spreadsheet-style editable table, **Bulk Apply** (weekend multiplier + per-km pricing), and atomic save to `fare_matrix`. |
-| `/dashboard/trips` | `TripScheduler` (`src/components/trips/trip-scheduler.tsx`) | Schedule daily trips for any active route on a selected `travel_date`, **Bulk Schedule 7 Days**, edit `bus_number`, `driver_name`, `driver_phone`, `status` (`SCHEDULED \| DEPARTED \| COMPLETED \| CANCELLED`), live occupancy stats (`bookedSeatsCount / totalSeats`), date/route/status filters, and direct **Open POS** action. |
-| `/dashboard/trips/[tripId]/pos` | `PosTerminal` (`src/components/pos/pos-terminal.tsx`), `CoachSeatMap` (`src/components/pos/coach-seat-map.tsx`), `TicketReceiptDialog` (`src/components/pos/ticket-receipt-dialog.tsx`) | High-speed counter POS: Segment Selector Bar calling Phase 1 `getTripAvailability` with automatic weekend multiplier pricing; exact `grid_json` Lower/Upper deck seat map (`AVAILABLE`, `SELECTED`, `BOOKED`, `LOCKED`, `FEMALE_ONLY`, `MALE_ONLY`); 5-minute `acquireSeatLock` / release with live `mm:ss` countdown timers; 10-second TanStack Query polling + invalidation; multi-passenger form (`boarding_point`/`dropping_point` from `route_stops.boarding_points_json`); visual & submit Ladies-only adjacency validation; atomic `confirmBooking` + printable E-Ticket Receipt modal & WhatsApp share (`https://wa.me/...`). |
-| `/dashboard/bookings` | `BookingsManager` (`src/components/bookings/bookings-manager.tsx`) | Search bookings by PNR, passenger phone, trip travel date, or status; full & partial seat cancellation in a single PostgreSQL transaction updating status (`CANCELLED` / `PARTIAL_CANCEL`), releasing seats (healing Ladies adjacency), and writing atomic `CREDIT` refund entries to `ledger_entries`; atomic seat-to-seat shifting via live `CoachSeatMap` with overlap & Ladies adjacency validation; ticket reprint & WhatsApp share. |
+| `/book/[operatorSlug]` | `D2cStorefront` (`src/components/book/d2c-storefront.tsx`) | Apple/Polestar-clean porcelain & obsidian consumer booking UI. Dynamically loads operator branding & active `route_stops` cities, searches scheduled trips, renders live `CoachSeatMap` with 5-minute `acquireSeatLock` (`channel = 'D2C'`) countdown timers, boarding/dropping selection, and a Payment Confirmation Hook (`Razorpay / UPI` drop-in ready with verified test-mode confirm) invoking `confirmBooking` (`channel = 'D2C'`). |
+| `/book/[operatorSlug]/ticket` | `D2cTicketLookup` (`src/components/book/d2c-ticket-lookup.tsx`), `D2cTicketCard` | Public E-Ticket lookup by `PNR + Passenger Phone` (normalized digit verification under tenant RLS), printable boarding pass (`@media print`), and WhatsApp share. |
+| `src/proxy.ts` (`<operatorSlug>.<domain>`) | `resolveSubdomainBookRewrite` (`src/lib/routing/subdomain.ts`) | Next.js 16 Proxy convention (replacing deprecated `src/middleware.ts`). Rewrites `<operatorSlug>.<domain>` (and `<operatorSlug>.localhost`) requests (`/`, `/ticket`, etc.) to `/book/<operatorSlug>` while leaving `localhost/book/[operatorSlug]`, `/dashboard`, `/agent`, `/crew`, and `/api/*` directly accessible. |
+| `/dashboard/gds` | `GdsConsole` (`src/components/gds/gds-console.tsx`) | Operator GDS Developer Console: live D2C storefront & subdomain URLs, generate API keys (plaintext revealed **once** in a native `<dialog>` modal; only SHA-256 `key_hash` persisted), inspect `key_prefix` + `last_used_at`, revoke keys, and **Quick-Start API Reference** tab with copyable `curl` commands for all 5 v1 endpoints. |
+| `GET /api/v1/gds/trips` | `src/app/api/v1/gds/trips/route.ts` | Authenticated via `x-api-key` (SHA-256 lookup). Searches active trips by `from`, `to`, `date`, returning stops, base/GST fares, and real-time segment-aware available seat counts. |
+| `GET /api/v1/gds/trips/[tripId]/availability` | `src/app/api/v1/gds/trips/[tripId]/availability/route.ts` | Returns full seat map with `ladies_only` / `male_only` flags and per-seat fares for `[from_stop_index, to_stop_index)`. |
+| `POST /api/v1/gds/trips/[tripId]/locks` | `src/app/api/v1/gds/trips/[tripId]/locks/route.ts` | Requires `Idempotency-Key`. Acquires 5-minute TTL seat lock (`acquireSeatLockInTx`) inside the atomic idempotency transaction. |
+| `POST /api/v1/gds/bookings` | `src/app/api/v1/gds/bookings/route.ts` | Requires `Idempotency-Key`. Confirms booking (`channel = 'GDS_API'`, `confirmBookingInTx`), returns PNR + fare breakdown, replays identical retries without duplicate bookings/ledger entries, and returns `409 Conflict` on payload mismatch. |
+| `POST /api/v1/gds/bookings/[pnr]/cancel` | `src/app/api/v1/gds/bookings/[pnr]/cancel/route.ts` | Requires `Idempotency-Key`. Atomically cancels full booking or subset of `seat_codes` by PNR, heals Ladies adjacency, and posts `CREDIT` refund to `ledger_entries`. |
 
-### Phase 3 Engine, Services & REST API Endpoints
-
-- **Reservation & Ledger Engine (`src/lib/engine/booking-management.ts`, `src/lib/engine/ledger.ts`)**:
-  - `cancelBooking()` — canonical lock order (`trips` -> `bookings` -> `booking_passengers` -> `users`), marks target seats `CANCELLED`, transitions booking to `CANCELLED` or `PARTIAL_CANCEL`, and posts an atomic `CREDIT` refund entry via `applyBookingRefundLedgerPosting()` (restoring wallet balance on wallet/agent bookings, or balanced `CREDIT` refund + `DEBIT` counter payout on direct cash/UPI/card counter receipts).
-  - `shiftBookingSeat()` — canonical lock order (`trips` -> `seat_locks` -> `bookings` -> `booking_passengers`), verifies target seat availability across overlapping segments & unexpired locks, re-validates Ladies Seat Adjacency (`resolveSeatGenderRestriction`), and updates `booking_passengers.seat_code` atomically.
-- **Services (`src/lib/services/trips.ts`, `src/lib/services/bookings.ts`, `src/lib/services/operators.ts`)**:
-  - `listTripsWithOccupancy()`, `getTripPosDetail()`, `createTrip()`, `bulkScheduleTrips()`, `updateTripDetails()`
-  - `searchBookings()`, `getBookingDetailById()`, `releaseOwnSeatLocks()`
-  - `resolveActingOperatorUser()` (ensures every tenant session resolves an active `users.id` row under RLS for locking/booking/cancellation auditing)
-- **API Route Handlers**:
-  - `GET /api/trips`, `POST /api/trips` (single & `BULK_7_DAYS`)
-  - `GET /api/trips/[id]`, `PATCH /api/trips/[id]`
-  - `GET /api/trips/[id]/availability`
-  - `POST /api/trips/[id]/locks`, `DELETE /api/trips/[id]/locks`
-  - `GET /api/bookings`, `POST /api/bookings`
-  - `POST /api/bookings/[id]/cancel`
-  - `POST /api/bookings/[id]/shift-seat`
-
-### Phase 4 Routes, Services & Components (B2B Agent Portal + Mobile-First Crew Boarding Chart)
-
-| Route | Component / Module | Capabilities |
-|---|---|---|
-| `/dashboard/agents` | `AgentsManager` (`src/components/agents/agents-manager.tsx`) | Admin/Branch Manager B2B agent CRUD (`credit_limit`, `commission_pct`, `is_active`), live Wallet Balance, Available Credit (`balance + credit_limit`), and Total Bookings derived strictly from `ledger_entries`; native `<dialog>` Wallet Recharge / Adjustment modal posting atomic `CREDIT` or `DEBIT` entries with UTR/reference ID and description. |
-| `/dashboard/agents/[agentId]/ledger` | `AgentLedgerStatement` (`src/components/agents/agent-ledger-statement.tsx`) | Immutable append-only ledger history with date-range, entry type (`CREDIT`/`DEBIT`), and PNR/UTR search filters; clickable PNR badges opening E-Ticket receipt; RFC-4180 CSV statement export (`?format=csv`). |
-| `/agent/book` | `AgentBookingPortal` (`src/components/agent/agent-booking-portal.tsx`), `AgentPortalHeader` (`src/components/agent/agent-portal-header.tsx`) | B2B Agent booking screen reusing `CoachSeatMap` + 5-min `acquireSeatLock` + `confirmBooking` (`channel = 'AGENT'`); live base fare, GST, gross fare, commission deduction (`base_fare * (commission_pct / 100)`), and net payable breakdown; atomic credit limit check raising `InsufficientAgentCreditError` (HTTP `402`). |
-| `/agent/ledger` | `AgentSelfLedger` (`src/components/agent/agent-self-ledger.tsx`) | Agent self-service wallet summary, bookings list with E-Ticket reprint & atomic net-refund cancellation, and downloadable CSV ledger statement strictly scoped to own `user_id` + `operator_id`. |
-| `/crew` | `CrewTripsList` (`src/components/crew/crew-trips-list.tsx`) | Mobile-first list of today's `SCHEDULED` / `DEPARTED` departures (with date & all-active toggles), bus number, route, driver phone link, and live boarding progress (`boardedCount / confirmedPassengersCount boarded`). |
-| `/crew/trips/[tripId]` | `CrewBoardingChart` (`src/components/crew/crew-boarding-chart.tsx`) | Strictly mobile-first boarding chart (`44px+` touch targets, zero horizontal scroll): grouped by Stop (`route_stops`) and Boarding Point, stop & boarded/no-show filters, instant search by seat code / last 4 digits of phone / PNR / name, one-tap `tel:` call button, optimistic one-tap **Boarded** toggle (`PATCH /api/trips/[id]/boarding`), and clean print-ready **Trip Manifest** (`@media print`). |
-
-- **Phase 4 Engine & Services**:
-  - `applyBookingLedgerPosting()` (`src/lib/engine/ledger.ts`): For `channel === 'AGENT'`, locks `users` + latest `ledger_entries` row (`FOR UPDATE`), calculates `commission = base_fare * (commission_pct / 100)` and `net_payable = total_fare - commission`, enforces `(balance + credit_limit) >= net_payable` (throwing `InsufficientAgentCreditError`), and inserts an immutable `DEBIT` entry recording gross, commission, and net debit.
-  - `cancelBooking()` (`src/lib/engine/booking-management.ts`): Reads original `:BOOKING` `DEBIT` entry so full & partial agent booking cancellations refund exact net debit (reversing commission proportionally).
-  - `adjustUserWallet()` (`src/lib/engine/ledger.ts`) & `src/lib/services/agents.ts`: `listAgentsWithSummary`, `getAgentSummaryById`, `createAgent`, `updateAgent`, `adjustAgentWalletService`, `getAgentLedgerStatement`, `formatLedgerStatementCsv`.
-  - `src/lib/services/crew.ts`: `listCrewTrips`, `getCrewTripManifest`, `togglePassengerBoarding`.
-  - `src/lib/tenant/agent-session.ts`: `resolveAgentPortalSession` + role helpers (`isOperatorManagerRole`, `isCrewAccessRole`, `isCounterPosRole`).
-- **Phase 4 API Route Handlers**:
-  - `GET/POST /api/agents`, `GET/PATCH /api/agents/[id]`, `POST /api/agents/[id]/wallet`, `GET /api/agents/[id]/ledger`
-  - `GET /api/agent/profile`, `POST /api/agent/switch`, `GET /api/agent/ledger`
-  - `GET /api/agent/trips/[id]/availability`, `POST/DELETE /api/agent/trips/[id]/locks`
-  - `GET/POST /api/agent/bookings`, `POST /api/agent/bookings/[id]/cancel`
-  - `GET /api/crew/trips`, `GET/PATCH /api/trips/[id]/boarding`
+*(Phase 2–4 Dashboard, Agent Portal, Crew App, and internal POS/Agent/Crew APIs remain active and unchanged under `src/app/dashboard/*`, `src/app/agent/*`, `src/app/crew/*`, and `src/app/api/*`.)*
 
 ---
 
-## 3. Setting Tenant RLS Context (`busos_app`) in Queries & Actions
+## 3. Setting Tenant RLS Context (`busos_app`) & Migration `0002_gds_and_idempotency.sql`
 
-All 11 tables in `supabase/migrations/0001_initial_schema.sql` enable `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. Policies authorize rows via `app.current_operator_id()` and `app.is_super_admin()`, which read transaction-local GUC settings (`app.current_operator_id`, `app.current_user_id`, `app.current_user_role`) with fallback to Supabase `request.jwt.claims`.
+All **13 tables** (`11` core tables from `0001_initial_schema.sql` + `gds_api_keys` and `idempotency_keys` from `0002_gds_and_idempotency.sql`) enable `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`:
 
-For all server-side queries, Server Actions, and Route Handlers:
-
-1. **Always execute inside `withTenantTransaction()`** from `src/db/index.ts` (never run raw queries directly on a pooled connection without setting transaction-local context):
-   ```ts
-   import { getPool, withTenantTransaction } from '@/db';
-
-   const result = await withTenantTransaction(
-     getPool(),
-     {
-       operatorId,      // Required tenant UUID
-       userId,          // Acting staff/agent user UUID
-       userRole,        // e.g. 'OPERATOR_ADMIN' | 'AGENT' | 'COUNTER_CLERK'
-       readOnly: true,  // Optional; sets BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY
-     },
-     async (client, txDb) => {
-       // Inside this transaction, PostgreSQL applies:
-       //   set_config('app.current_operator_id', $1, true)
-       //   set_config('app.current_user_id', $2, true)
-       //   set_config('app.current_user_role', $3, true)
-     },
-   );
-   ```
-2. **Server Session Resolution (`src/lib/tenant/session.ts`):**
-   - `resolveTenantSession()` resolves active `operatorId` from Supabase Auth (`app_metadata.operator_id` when configured) or the HTTP-only `busos_operator_id` cookie (`BUSOS_DEFAULT_OPERATOR_ID` fallback), validates the active operator inside `withTenantTransaction`, and resolves `actingUser` (`userId`) via `resolveActingOperatorUser()` so POS locks, bookings, cancellations, and seat shifts always carry a valid `users.id`.
-   - Under Next.js 16.5.0 `cacheComponents: true`, all routes/layouts reading request-scoped session data or `usePathname()` are wrapped in `<Suspense>` boundaries so static shells prerender cleanly.
-3. **Fail-Closed Default:** If `app.current_operator_id` is unset or empty, `app.current_operator_id()` returns `NULL` and PostgreSQL RLS returns `0` rows on `SELECT` and rejects writes (`42501`).
-4. **Non-Superuser Execution:** In production and tests (`tests/setup/postgres.ts`), application pools connect as the restricted role `busos_app` (`NOSUPERUSER NOBYPASSRLS`) so PostgreSQL strictly enforces every policy.
+1. **`gds_api_keys`**: Stores only `key_prefix` and SHA-256 `key_hash` (never plaintext keys). Auth via `authenticateGdsApiKey()` resolves `operator_id`, rejects missing/invalid/revoked keys with `401`, updates `last_used_at` inside `withTenantTransaction()`, and executes all GDS operations inside `withTenantTransaction()`.
+2. **`idempotency_keys`**: Enforces `UNIQUE (operator_id, idempotency_key)` and stores `request_path`, canonical SHA-256 `request_hash`, `response_status`, `response_body_json`, and `expires_at` (24h TTL). `executeIdempotentGdsMutation()` acquires a deterministic transaction-local `pg_advisory_xact_lock` and inserts the idempotency record in the **exact same ACID transaction** as the lock, booking, or cancellation.
+3. **`busos_app` Role Grants**: `0002_gds_and_idempotency.sql` grants `SELECT, INSERT, UPDATE, DELETE` on `gds_api_keys` and `idempotency_keys` to `busos_app` when that role exists.
 
 ---
 
 ## 4. Running Tests & Verification Commands
 
-The test suite requires **no external PostgreSQL or Docker setup**. `tests/setup/postgres.ts` automatically boots an ephemeral `embedded-postgres` cluster in `os.tmpdir()`, runs `supabase/migrations/0001_initial_schema.sql`, and provisions the `busos_app` role.
+`tests/setup/postgres.ts` automatically executes all SQL migrations in `supabase/migrations/` (`0001_initial_schema.sql` + `0002_gds_and_idempotency.sql`) against an ephemeral `embedded-postgres` cluster with the restricted `busos_app` (`NOSUPERUSER NOBYPASSRLS`) role.
 
 ```bash
-# Run full suite (Phase 1 + Phase 2 + Phase 3 + Phase 4 unit & real PostgreSQL RLS integration tests)
+# Run full suite (Phase 1 – Phase 5 unit & real PostgreSQL RLS integration tests)
 npm test
 
 # Run pure unit tests only
@@ -311,13 +259,12 @@ npm run build
 
 ---
 
-## 5. Required Environment Variables
+## 5. Deployment & Environment Checklist
 
-Defined in `.env.example`:
-
-| Variable | Required For | Purpose |
-|---|---|---|
-| `DATABASE_URL` | App runtime, `drizzle-kit` migrations, `getPool()` | PostgreSQL connection string (`postgresql://...`) used by `src/db/index.ts` and `drizzle.config.ts`. Not required to run `npm test` or `npm run build`. |
-| `NEXT_PUBLIC_SUPABASE_URL` | Browser & SSR Supabase clients | Supabase project URL used by `src/lib/supabase/client.ts` and `src/lib/supabase/server.ts`. |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser & SSR Supabase clients | Supabase public anon key used by `src/lib/supabase/client.ts` and `src/lib/supabase/server.ts`. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Admin/migration tasks (future phases) | Privileged Supabase key (server-only; never exposed to client components). |
+| Item | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string (`postgresql://...`) initialized with both `supabase/migrations/0001_initial_schema.sql` and `0002_gds_and_idempotency.sql`. |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase project credentials for browser/SSR auth clients. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase key (never exposed to client bundles). |
+| `NEXT_PUBLIC_ROOT_DOMAIN` (Optional) | Root domain (e.g. `busos.in`) enabling `<operatorSlug>.<domain>` subdomain rewrites via `src/proxy.ts` in production (wildcard DNS `*.busos.in` -> app origin). |
+| Payment Gateway Hook | Wire production Razorpay / UPI order & HMAC signature verification inside `executePaymentConfirmationHook()` (`src/components/book/d2c-storefront.tsx`) and server verification before confirming `channel = 'D2C'`. |
