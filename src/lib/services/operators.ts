@@ -66,6 +66,106 @@ export async function listOperatorsDirectory(
 }
 
 /**
+ * Verifies tenant access under strict operator-scoped RLS AND resolves the active
+ * staff user in a single `withTenantTransaction` (eliminating extra round-trips).
+ */
+export async function verifyOperatorAndResolveActingUser(
+  context: {
+    operatorId: string;
+    preferredUserId?: string;
+    userRole?: UserRole;
+  },
+  pool: Pool = getPool(),
+): Promise<{ operator: OperatorRecord | null; actingUser: ActingOperatorUser | null }> {
+  const opParsed = uuidSchema.safeParse(context.operatorId);
+  if (!opParsed.success) {
+    throw new ValidationError('Invalid operatorId UUID');
+  }
+
+  const preferredParsed = context.preferredUserId
+    ? uuidSchema.safeParse(context.preferredUserId)
+    : null;
+  const preferredId =
+    preferredParsed?.success ? preferredParsed.data : '00000000-0000-0000-0000-000000000000';
+
+  const result = await withTenantTransaction(
+    pool,
+    {
+      operatorId: opParsed.data,
+      userId: preferredParsed?.success ? preferredParsed.data : undefined,
+      userRole: context.userRole ?? 'OPERATOR_ADMIN',
+      readOnly: true,
+    },
+    async (client) => {
+      const res = await client.query<
+        DbOperatorRow & {
+          user_id: string | null;
+          user_full_name: string | null;
+          user_role: UserRole | null;
+        }
+      >(
+        `SELECT
+          o.id,
+          o.name,
+          o.slug,
+          o.gst_number,
+          o.domain,
+          o.settings_json,
+          o.created_at,
+          u.id AS user_id,
+          u.full_name AS user_full_name,
+          u.role AS user_role
+         FROM operators o
+         LEFT JOIN LATERAL (
+           SELECT id, full_name, role
+           FROM users
+           WHERE operator_id = o.id
+             AND is_active = true
+             AND (
+               id = $2::uuid
+               OR role IN ('COUNTER_CLERK', 'BRANCH_MANAGER', 'OPERATOR_ADMIN')
+             )
+           ORDER BY
+             CASE
+               WHEN id = $2::uuid THEN 0
+               WHEN role = 'COUNTER_CLERK' THEN 1
+               WHEN role = 'BRANCH_MANAGER' THEN 2
+               WHEN role = 'OPERATOR_ADMIN' THEN 3
+               ELSE 4
+             END,
+             created_at ASC
+           LIMIT 1
+         ) u ON true
+         WHERE o.id = $1`,
+        [opParsed.data, preferredId],
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        operator: mapOperatorRow(row),
+        actingUser:
+          row.user_id && row.user_full_name && row.user_role
+            ? {
+                id: row.user_id,
+                fullName: row.user_full_name,
+                role: row.user_role,
+              }
+            : null,
+      };
+    },
+  );
+
+  if (!result) {
+    return { operator: null, actingUser: null };
+  }
+  if (result.actingUser) {
+    return { operator: result.operator, actingUser: result.actingUser };
+  }
+  const actingUser = await resolveActingOperatorUser(context, pool);
+  return { operator: result.operator, actingUser };
+}
+
+/**
  * Fetches a single operator strictly inside its own tenant RLS context.
  */
 export async function getOperatorById(

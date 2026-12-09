@@ -19,6 +19,7 @@ import {
 } from '@/lib/services';
 import {
   ACTIVE_OPERATOR_COOKIE,
+  invalidateTenantSessionCache,
   resolveTenantSession,
 } from '@/lib/tenant/session';
 import {
@@ -79,6 +80,7 @@ export async function switchActiveOperatorAction(
       path: '/',
       secure: process.env.NODE_ENV === 'production',
     });
+    invalidateTenantSessionCache();
 
     revalidatePath('/dashboard', 'layout');
     return { ok: true, data: operator };
@@ -113,6 +115,7 @@ export async function createOperatorAction(
     }
 
     const created = await createOperatorTenant(parsed.data);
+    invalidateTenantSessionCache();
 
     const cookieStore = await cookies();
     cookieStore.set(ACTIVE_OPERATOR_COOKIE, created.id, {

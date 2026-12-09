@@ -4,10 +4,10 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { D2cStorefront } from '@/components/book/d2c-storefront';
 import {
-  getD2cStorefrontCatalog,
   searchSegmentTrips,
   type SegmentTripSearchItem,
 } from '@/lib/services';
+import { getCachedD2cStorefrontCatalog } from '@/lib/services/public-cache';
 
 async function BookStorefrontContent({
   params,
@@ -23,7 +23,7 @@ async function BookStorefrontContent({
     headers(),
   ]);
 
-  const catalog = await getD2cStorefrontCatalog(operatorSlug);
+  const catalog = await getCachedD2cStorefrontCatalog(operatorSlug);
   if (!catalog) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center">

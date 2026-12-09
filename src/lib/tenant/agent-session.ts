@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import type { UserRole } from '@/lib/engine/types';
 import {
   getAgentSummaryById,
@@ -58,66 +59,68 @@ export type AgentPortalSessionState =
  * - `OPERATOR_ADMIN` / `BRANCH_MANAGER` / `SUPER_ADMIN` can switch between active B2B
  *   agents of the current operator via the `busos_agent_id` cookie.
  */
-export async function resolveAgentPortalSession(): Promise<AgentPortalSessionState> {
-  const tenant = await resolveTenantSession();
-  if (tenant.status !== 'ready') {
-    return tenant;
-  }
+export const resolveAgentPortalSession = cache(
+  async (): Promise<AgentPortalSessionState> => {
+    const tenant = await resolveTenantSession();
+    if (tenant.status !== 'ready') {
+      return tenant;
+    }
 
-  if (tenant.userRole === 'AGENT') {
-    const ownAgent = await getAgentSummaryById({
-      operatorId: tenant.operatorId,
-      agentId: tenant.userId,
-      userId: tenant.userId,
-      userRole: 'AGENT',
-    });
-    if (!ownAgent || !ownAgent.isActive) {
+    if (tenant.userRole === 'AGENT') {
+      const ownAgent = await getAgentSummaryById({
+        operatorId: tenant.operatorId,
+        agentId: tenant.userId,
+        userId: tenant.userId,
+        userRole: 'AGENT',
+      });
+      if (!ownAgent || !ownAgent.isActive) {
+        return {
+          status: 'forbidden',
+          reason:
+            'Your B2B agent account is inactive or not registered under this operator.',
+        };
+      }
       return {
-        status: 'forbidden',
-        reason:
-          'Your B2B agent account is inactive or not registered under this operator.',
+        status: 'ready',
+        tenant,
+        agent: ownAgent,
+        availableAgents: [ownAgent],
+        canSwitchAgent: false,
       };
     }
+
+    if (!isOperatorManagerRole(tenant.userRole)) {
+      return {
+        status: 'forbidden',
+        reason: 'Your active role does not have access to the B2B Agent Portal.',
+      };
+    }
+
+    const availableAgents = await listAgentsWithSummary({
+      operatorId: tenant.operatorId,
+      onlyActive: true,
+      userId: tenant.userId,
+      userRole: tenant.userRole,
+    });
+
+    if (availableAgents.length === 0) {
+      return { status: 'no_agents', tenant };
+    }
+
+    const cookieStore = await cookies();
+    const rawCookieAgentId = cookieStore.get(ACTIVE_AGENT_COOKIE)?.value;
+    const parsedCookieId = uuidSchema.safeParse(rawCookieAgentId);
+    const matched =
+      (parsedCookieId.success
+        ? availableAgents.find((a) => a.id === parsedCookieId.data)
+        : undefined) ?? availableAgents[0];
+
     return {
       status: 'ready',
       tenant,
-      agent: ownAgent,
-      availableAgents: [ownAgent],
-      canSwitchAgent: false,
+      agent: matched,
+      availableAgents,
+      canSwitchAgent: true,
     };
-  }
-
-  if (!isOperatorManagerRole(tenant.userRole)) {
-    return {
-      status: 'forbidden',
-      reason: 'Your active role does not have access to the B2B Agent Portal.',
-    };
-  }
-
-  const availableAgents = await listAgentsWithSummary({
-    operatorId: tenant.operatorId,
-    onlyActive: true,
-    userId: tenant.userId,
-    userRole: tenant.userRole,
-  });
-
-  if (availableAgents.length === 0) {
-    return { status: 'no_agents', tenant };
-  }
-
-  const cookieStore = await cookies();
-  const rawCookieAgentId = cookieStore.get(ACTIVE_AGENT_COOKIE)?.value;
-  const parsedCookieId = uuidSchema.safeParse(rawCookieAgentId);
-  const matched =
-    (parsedCookieId.success
-      ? availableAgents.find((a) => a.id === parsedCookieId.data)
-      : undefined) ?? availableAgents[0];
-
-  return {
-    status: 'ready',
-    tenant,
-    agent: matched,
-    availableAgents,
-    canSwitchAgent: true,
-  };
-}
+  },
+);

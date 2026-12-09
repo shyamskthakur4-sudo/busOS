@@ -95,16 +95,16 @@ export default function HomePage() {
               Phase 5 D2C &amp; GDS v1 Active
             </Badge>
             <Button asChild variant="outline" size="sm">
-              <Link href="/dashboard/gds">GDS Console</Link>
+              <Link href="/dashboard/gds" prefetch={false}>GDS Console</Link>
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/crew">Crew App</Link>
+              <Link href="/crew" prefetch={false}>Crew App</Link>
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/agent/book">Agent Portal</Link>
+              <Link href="/agent/book" prefetch={false}>Agent Portal</Link>
             </Button>
             <Button asChild size="sm">
-              <Link href="/dashboard/trips">
+              <Link href="/dashboard/trips" prefetch={false}>
                 Operations Dashboard
                 <ArrowRight className="size-3.5" aria-hidden="true" />
               </Link>

@@ -178,12 +178,11 @@ export function GdsConsole({
 
   useLayoutEffect(() => {
     const dlg = secretDialogRef.current;
-    void queryClient.invalidateQueries({ queryKey: ['gds-keys', operatorId] });
     return () => {
       dlg?.close();
       setFeedback(null);
     };
-  }, [queryClient, operatorId]);
+  }, [operatorId]);
 
   const keysQuery = useQuery<GdsApiKeyRecord[]>({
     queryKey: ['gds-keys', operatorId],
@@ -199,7 +198,8 @@ export function GdsConsole({
       return data.keys ?? [];
     },
     initialData: initialKeys,
-    staleTime: 5_000,
+    staleTime: 15_000,
+    refetchOnMount: false,
   });
 
   const createKeyMutation = useMutation({

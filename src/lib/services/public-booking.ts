@@ -436,62 +436,76 @@ export async function searchSegmentTrips(
  * valid searchable corridors, and upcoming scheduled dates.
  */
 export async function getD2cStorefrontCatalog(
-  operatorSlug: string,
+  operatorSlugOrProfile: string | PublicOperatorProfile,
   pool: Pool = getPool(),
 ): Promise<D2cStorefrontCatalog | null> {
-  const operator = await getPublicOperatorBySlug(operatorSlug, pool);
+  const operator =
+    typeof operatorSlugOrProfile === 'string'
+      ? await getPublicOperatorBySlug(operatorSlugOrProfile, pool)
+      : operatorSlugOrProfile;
   if (!operator) return null;
 
   return withTenantTransaction(
     pool,
     { operatorId: operator.id, userRole: 'OPERATOR_ADMIN', readOnly: true },
     async (client) => {
-      const citiesRes = await client.query<{ city_name: string }>(
-        `SELECT DISTINCT rs.city_name
-         FROM route_stops rs
-         INNER JOIN routes r
-           ON r.id = rs.route_id AND r.operator_id = rs.operator_id AND r.is_active = true
-         WHERE rs.operator_id = $1
-         ORDER BY rs.city_name ASC`,
+      const catalogRes = await client.query<{
+        cities: string[];
+        corridors: D2cPopularCorridor[];
+        upcoming_dates: string[];
+      }>(
+        `SELECT
+          COALESCE((
+            SELECT json_agg(city_name ORDER BY city_name ASC)
+            FROM (
+              SELECT DISTINCT rs.city_name
+              FROM route_stops rs
+              INNER JOIN routes r
+                ON r.id = rs.route_id AND r.operator_id = rs.operator_id AND r.is_active = true
+              WHERE rs.operator_id = $1
+            ) c
+          ), '[]'::json) AS cities,
+          COALESCE((
+            SELECT json_agg(
+              json_build_object('fromCity', from_city, 'toCity', to_city)
+              ORDER BY from_city ASC, to_city ASC
+            )
+            FROM (
+              SELECT DISTINCT fs.city_name AS from_city, ts.city_name AS to_city
+              FROM fare_matrix fm
+              INNER JOIN routes r
+                ON r.id = fm.route_id AND r.operator_id = fm.operator_id AND r.is_active = true
+              INNER JOIN route_stops fs
+                ON fs.route_id = fm.route_id AND fs.operator_id = fm.operator_id AND fs.stop_index = fm.from_stop_index
+              INNER JOIN route_stops ts
+                ON ts.route_id = fm.route_id AND ts.operator_id = fm.operator_id AND ts.stop_index = fm.to_stop_index
+              WHERE fm.operator_id = $1
+                AND fm.from_stop_index < fm.to_stop_index
+              LIMIT 24
+            ) cor
+          ), '[]'::json) AS corridors,
+          COALESCE((
+            SELECT json_agg(travel_date ORDER BY travel_date ASC)
+            FROM (
+              SELECT DISTINCT t.travel_date::text AS travel_date
+              FROM trips t
+              INNER JOIN routes r
+                ON r.id = t.route_id AND r.operator_id = t.operator_id AND r.is_active = true
+              WHERE t.operator_id = $1
+                AND t.status = 'SCHEDULED'
+              ORDER BY travel_date ASC
+              LIMIT 14
+            ) d
+          ), '[]'::json) AS upcoming_dates`,
         [operator.id],
       );
 
-      const corridorsRes = await client.query<{ from_city: string; to_city: string }>(
-        `SELECT DISTINCT fs.city_name AS from_city, ts.city_name AS to_city
-         FROM fare_matrix fm
-         INNER JOIN routes r
-           ON r.id = fm.route_id AND r.operator_id = fm.operator_id AND r.is_active = true
-         INNER JOIN route_stops fs
-           ON fs.route_id = fm.route_id AND fs.operator_id = fm.operator_id AND fs.stop_index = fm.from_stop_index
-         INNER JOIN route_stops ts
-           ON ts.route_id = fm.route_id AND ts.operator_id = fm.operator_id AND ts.stop_index = fm.to_stop_index
-         WHERE fm.operator_id = $1
-           AND fm.from_stop_index < fm.to_stop_index
-         ORDER BY fs.city_name ASC, ts.city_name ASC
-         LIMIT 24`,
-        [operator.id],
-      );
-
-      const datesRes = await client.query<{ travel_date: string }>(
-        `SELECT DISTINCT t.travel_date::text AS travel_date
-         FROM trips t
-         INNER JOIN routes r
-           ON r.id = t.route_id AND r.operator_id = t.operator_id AND r.is_active = true
-         WHERE t.operator_id = $1
-           AND t.status = 'SCHEDULED'
-         ORDER BY travel_date ASC
-         LIMIT 14`,
-        [operator.id],
-      );
-
+      const row = catalogRes.rows[0];
       return {
         operator,
-        cities: citiesRes.rows.map((r) => r.city_name),
-        popularCorridors: corridorsRes.rows.map((r) => ({
-          fromCity: r.from_city,
-          toCity: r.to_city,
-        })),
-        upcomingDates: datesRes.rows.map((r) => r.travel_date),
+        cities: Array.isArray(row?.cities) ? row.cities : [],
+        popularCorridors: Array.isArray(row?.corridors) ? row.corridors : [],
+        upcomingDates: Array.isArray(row?.upcoming_dates) ? row.upcoming_dates : [],
       };
     },
   );

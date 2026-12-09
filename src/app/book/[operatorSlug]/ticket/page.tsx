@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { D2cTicketLookup } from '@/components/book/d2c-ticket-lookup';
-import { getPublicOperatorBySlug, lookupPublicTicket } from '@/lib/services';
+import { lookupPublicTicket } from '@/lib/services';
+import { getCachedPublicOperatorBySlug } from '@/lib/services/public-cache';
 import type { BookingDetailRecord } from '@/lib/services/bookings';
 
 async function BookTicketLookupContent({
@@ -20,7 +21,7 @@ async function BookTicketLookupContent({
     headers(),
   ]);
 
-  const operator = await getPublicOperatorBySlug(operatorSlug);
+  const operator = await getCachedPublicOperatorBySlug(operatorSlug);
   if (!operator) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center">

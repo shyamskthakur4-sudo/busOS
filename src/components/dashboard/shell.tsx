@@ -105,6 +105,7 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
           <li key={item.href}>
             <Link
               href={item.href}
+              prefetch={false}
               onClick={() => setDrawerOpen(false)}
               aria-current={active ? 'page' : undefined}
               className={cn(
@@ -151,6 +152,7 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
             <li key={item.href}>
               <Link
                 href={item.href}
+                prefetch={false}
                 onClick={() => setDrawerOpen(false)}
                 className="group flex items-center gap-2.5 rounded-md border border-transparent px-3 py-2 text-xs text-slate-700 transition-colors hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900"
               >

@@ -4,6 +4,7 @@ import { apiErrorResponse } from '@/lib/http/api-response';
 import { getOperatorById } from '@/lib/services';
 import {
   ACTIVE_OPERATOR_COOKIE,
+  invalidateTenantSessionCache,
   resolveTenantSession,
 } from '@/lib/tenant/session';
 import { uuidSchema } from '@/lib/validation';
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       path: '/',
       secure: process.env.NODE_ENV === 'production',
     });
+    invalidateTenantSessionCache();
 
     return NextResponse.json({ operator });
   } catch (err) {

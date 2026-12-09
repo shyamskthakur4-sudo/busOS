@@ -31,8 +31,8 @@ export function getDatabaseUrl(): string {
 export function createPool(connectionString = getDatabaseUrl()): Pool {
   const pool = new Pool({
     connectionString,
-    max: 10,
-    idleTimeoutMillis: 20_000,
+    max: 15,
+    idleTimeoutMillis: 300_000,
     connectionTimeoutMillis: 15_000,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
@@ -61,6 +61,27 @@ export function getDb(pool: Pool = getPool()): BusOSDatabase {
   return drizzle(pool, { schema });
 }
 
+const STRICT_UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const VALID_TENANT_ROLES = new Set<string>([
+  'SUPER_ADMIN',
+  'OPERATOR_ADMIN',
+  'BRANCH_MANAGER',
+  'COUNTER_CLERK',
+  'AGENT',
+  'CREW',
+]);
+
+function isSafeContextToken(
+  value: string,
+  kind: 'uuid' | 'role',
+): boolean {
+  if (value === '') return true;
+  return kind === 'uuid'
+    ? STRICT_UUID_RE.test(value)
+    : VALID_TENANT_ROLES.has(value);
+}
+
 /**
  * Executes a callback inside an ACID PostgreSQL transaction with transaction-local
  * Row-Level Security (RLS) claims bound via `set_config(..., is_local => true)`.
@@ -86,18 +107,33 @@ export async function withTenantTransaction<T>(
     }
   }
   try {
-    await client.query(
-      context.readOnly
-        ? 'BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY'
-        : 'BEGIN ISOLATION LEVEL READ COMMITTED',
-    );
-    await client.query(
-      `SELECT
-        set_config('app.current_operator_id', $1, true),
-        set_config('app.current_user_id', $2, true),
-        set_config('app.current_user_role', $3, true)`,
-      [context.operatorId, context.userId ?? '', context.userRole ?? ''],
-    );
+    const beginSql = context.readOnly
+      ? 'BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY'
+      : 'BEGIN ISOLATION LEVEL READ COMMITTED';
+    const opId = context.operatorId;
+    const uId = context.userId ?? '';
+    const uRole = context.userRole ?? '';
+
+    // Combine BEGIN + transaction-local set_config into a single network round-trip
+    // whenever all 3 claims pass strict UUID/enum validation.
+    if (
+      isSafeContextToken(opId, 'uuid') &&
+      isSafeContextToken(uId, 'uuid') &&
+      isSafeContextToken(uRole, 'role')
+    ) {
+      await client.query(
+        `${beginSql}; SELECT set_config('app.current_operator_id', '${opId}', true), set_config('app.current_user_id', '${uId}', true), set_config('app.current_user_role', '${uRole}', true);`,
+      );
+    } else {
+      await client.query(beginSql);
+      await client.query(
+        `SELECT
+          set_config('app.current_operator_id', $1, true),
+          set_config('app.current_user_id', $2, true),
+          set_config('app.current_user_role', $3, true)`,
+        [opId, uId, uRole],
+      );
+    }
     const txDb = drizzle(client, { schema });
     const result = await fn(client, txDb);
     await client.query('COMMIT');

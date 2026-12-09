@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getPublicOperatorBySlug } from '@/lib/services';
+import { getCachedPublicOperatorBySlug } from '@/lib/services/public-cache';
 
 function getOperatorInitials(name: string): string {
   const parts = name
@@ -21,7 +21,7 @@ async function StorefrontShellHeader({
   const { operatorSlug } = await params;
   const headerList = await headers();
   const subdomainSlug = headerList.get('x-busos-subdomain-slug');
-  const operator = await getPublicOperatorBySlug(operatorSlug);
+  const operator = await getCachedPublicOperatorBySlug(operatorSlug);
 
   const isSubdomain = Boolean(
     subdomainSlug && operator && subdomainSlug.toLowerCase() === operator.slug.toLowerCase(),
@@ -78,7 +78,7 @@ async function StorefrontShellFooter({
   params: Promise<{ operatorSlug: string }>;
 }) {
   const { operatorSlug } = await params;
-  const operator = await getPublicOperatorBySlug(operatorSlug);
+  const operator = await getCachedPublicOperatorBySlug(operatorSlug);
   if (!operator) return null;
 
   return (
