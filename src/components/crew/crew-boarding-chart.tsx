@@ -17,13 +17,22 @@ import {
 import { useEffect, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { formatOffsetMinutes } from '@/lib/fares/pairs';
 import type {
   CrewPassengerManifestItem,
   CrewTripManifest,
   ToggleBoardingResult,
 } from '@/lib/services/crew';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+  SURFACE_CARD_INTERACTIVE_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
 import { cn } from '@/lib/utils';
 
 interface CrewBoardingChartProps {
@@ -218,7 +227,7 @@ export function CrewBoardingChart({
     onSuccess: async (nextStatus) => {
       setFeedback({
         type: 'success',
-        message: `Trip marked ${nextStatus}.`,
+        message: `Trip marked ${nextStatus.toLowerCase()}.`,
       });
       await Promise.all([
         queryClient.invalidateQueries({
@@ -244,7 +253,6 @@ export function CrewBoardingChart({
     }, 500);
   }
 
-  // Stop pill counts computed over all confirmed passengers
   const stopCounts = useMemo(() => {
     const map = new Map<number, number>();
     for (const pax of manifest.passengers) {
@@ -322,9 +330,12 @@ export function CrewBoardingChart({
 
       return {
         fromStopIndex: stopIndex,
-        fromCityName: stopMeta?.cityName ?? stopPax[0]?.fromCityName ?? `Stop ${stopIndex}`,
+        fromCityName:
+          stopMeta?.cityName ?? stopPax[0]?.fromCityName ?? `Stop ${stopIndex + 1}`,
         departureOffsetMins:
-          stopMeta?.departureOffsetMins ?? stopPax[0]?.fromDepartureOffsetMins ?? 0,
+          stopMeta?.departureOffsetMins ??
+          stopPax[0]?.fromDepartureOffsetMins ??
+          0,
         boardingPointGroups,
         totalCount: stopPax.length,
         boardedCount: stopPax.filter((p) => p.isBoarded).length,
@@ -345,167 +356,186 @@ export function CrewBoardingChart({
   );
 
   const { trip, summary } = manifest;
+  const routeTitle = formatCityPair(trip.originCity, trip.destinationCity);
+  const displayDate = formatDisplayDate(trip.travelDate);
   const boardedPct =
     summary.confirmedCount > 0
       ? Math.min(100, Math.round((summary.boardedCount / summary.confirmedCount) * 100))
       : 0;
 
   return (
-    <div className="space-y-4 pb-8">
-      {/* Interactive Mobile-First View */}
-      <div className="busos-no-print space-y-3.5">
-        {/* Top Navigation & Trip Header */}
+    <div className="space-y-6 pb-10">
+      <div className="busos-no-print space-y-6">
+        {/* Top Action Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/crew"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
           >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            <span>All Trips</span>
+            <ArrowLeft className="size-3.5" aria-hidden="true" />
+            <span>Departures</span>
           </Link>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => void manifestQuery.refetch()}
               disabled={manifestQuery.isFetching}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              className="h-9 px-3 text-xs"
             >
               <RefreshCw
-                className={cn('size-4', manifestQuery.isFetching && 'animate-spin')}
+                className={cn('size-3.5', manifestQuery.isFetching && 'animate-spin')}
                 aria-hidden="true"
               />
-              <span>Sync</span>
-            </button>
+              <span>Refresh</span>
+            </Button>
 
-            <button
+            <Button
               type="button"
               onClick={handlePrintManifest}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-900 bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="h-9 px-4 text-sm font-medium"
             >
-              <Printer className="size-4" aria-hidden="true" />
+              <Printer className="size-3.5" aria-hidden="true" />
               <span>Print Manifest</span>
-            </button>
+            </Button>
           </div>
         </div>
 
-        {/* Trip & Live Boarding Progress Card */}
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="space-y-3 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold text-white">
-                    {trip.busNumber}
-                  </span>
-                  <Badge
-                    variant={
-                      trip.status === 'DEPARTED'
-                        ? 'maleOnly'
-                        : trip.status === 'SCHEDULED'
-                          ? 'available'
-                          : 'secondary'
-                    }
-                  >
-                    {trip.status}
-                  </Badge>
-                  <span className="font-mono text-xs text-slate-500">
-                    {trip.travelDate}
-                  </span>
-                </div>
-                <h1 className="text-base font-semibold text-slate-900 break-words">
-                  {trip.routeName}
+        {/* Trip & Progress Summary */}
+        <div className={cn(SURFACE_CARD_CLASS, 'p-5 sm:p-6')}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-950">
+                  {routeTitle}
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {trip.coachLayoutName} · Driver {trip.driverName}
-                </p>
+                <Badge
+                  dot
+                  variant={
+                    trip.status === 'DEPARTED'
+                      ? 'maleOnly'
+                      : trip.status === 'SCHEDULED'
+                        ? 'available'
+                        : 'secondary'
+                  }
+                >
+                  {trip.status === 'DEPARTED'
+                    ? 'Departed'
+                    : trip.status === 'SCHEDULED'
+                      ? 'Scheduled'
+                      : 'Completed'}
+                </Badge>
               </div>
 
-              {trip.status === 'SCHEDULED' && (
-                <button
-                  type="button"
-                  disabled={tripStatusMutation.isPending}
-                  onClick={() => tripStatusMutation.mutate('DEPARTED')}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-sky-700 bg-sky-50 px-3 text-xs font-semibold text-sky-950 hover:bg-sky-100 disabled:opacity-50"
-                >
-                  Mark Departed
-                </button>
-              )}
-              {trip.status === 'DEPARTED' && (
-                <button
-                  type="button"
-                  disabled={tripStatusMutation.isPending}
-                  onClick={() => tripStatusMutation.mutate('COMPLETED')}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md border border-emerald-700 bg-emerald-50 px-3 text-xs font-semibold text-emerald-950 hover:bg-emerald-100 disabled:opacity-50"
-                >
-                  Mark Completed
-                </button>
-              )}
-            </div>
-
-            {/* Live Counters: Boarded vs No-Show */}
-            <div className="grid grid-cols-3 gap-2 rounded-md border border-slate-200 bg-slate-50 p-2.5 text-center">
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                  Boarded
-                </p>
-                <p className="font-mono text-lg font-bold text-emerald-800">
-                  {summary.boardedCount}
-                </p>
-              </div>
-              <div className="border-x border-slate-200">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                  No-Show
-                </p>
-                <p className="font-mono text-lg font-bold text-amber-800">
-                  {summary.notBoardedCount}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                  Confirmed
-                </p>
-                <p className="font-mono text-lg font-bold text-slate-900">
-                  {summary.confirmedCount}
-                </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <span className={IDENTIFIER_TAG_CLASS}>
+                  {formatBusPlate(trip.busNumber)}
+                </span>
+                <span className="text-zinc-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-medium text-zinc-600 tabular-nums">
+                  {displayDate}
+                </span>
+                <span className="text-zinc-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-zinc-600">
+                  {toDisplayTitle(trip.coachLayoutName)}
+                </span>
+                <span className="text-zinc-300" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-zinc-600">
+                  {toDisplayTitle(trip.driverName)}
+                </span>
               </div>
             </div>
 
+            {trip.status === 'SCHEDULED' && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={tripStatusMutation.isPending}
+                onClick={() => tripStatusMutation.mutate('DEPARTED')}
+                className="h-9 w-full sm:w-auto"
+              >
+                Mark Departed
+              </Button>
+            )}
+            {trip.status === 'DEPARTED' && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={tripStatusMutation.isPending}
+                onClick={() => tripStatusMutation.mutate('COMPLETED')}
+                className="h-9 w-full sm:w-auto"
+              >
+                Mark Completed
+              </Button>
+            )}
+          </div>
+
+          <div className="mt-5 grid grid-cols-3 divide-x divide-zinc-100 border-t border-zinc-100 pt-4">
+            <div className="pr-3">
+              <p className="text-[11px] font-medium text-zinc-500">Boarded</p>
+              <p className="mt-0.5 text-xl font-semibold tracking-[-0.02em] text-emerald-600 tabular-nums">
+                {summary.boardedCount}
+              </p>
+            </div>
+            <div className="px-4">
+              <p className="text-[11px] font-medium text-zinc-500">Remaining</p>
+              <p className="mt-0.5 text-xl font-semibold tracking-[-0.02em] text-amber-600 tabular-nums">
+                {summary.notBoardedCount}
+              </p>
+            </div>
+            <div className="pl-4">
+              <p className="text-[11px] font-medium text-zinc-500">Total</p>
+              <p className="mt-0.5 text-xl font-semibold tracking-[-0.02em] text-zinc-950 tabular-nums">
+                {summary.confirmedCount}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
+            aria-hidden="true"
+          >
             <div
-              className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
-              aria-hidden="true"
-            >
-              <div
-                className="h-full bg-emerald-600 transition-all"
-                style={{ width: `${boardedPct}%` }}
-              />
-            </div>
-          </CardContent>
-        </Card>
+              className={cn(
+                'h-full rounded-full transition-all',
+                boardedPct === 100 ? 'bg-emerald-600' : 'bg-zinc-950',
+              )}
+              style={{ width: `${boardedPct}%` }}
+            />
+          </div>
+        </div>
 
         {feedback && (
           <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
             aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
             className={cn(
-              'flex items-center justify-between gap-2 rounded-md border px-3.5 py-2.5 text-xs',
+              'flex items-center justify-between gap-2 rounded-xl px-4 py-3 text-xs font-medium',
               feedback.type === 'success'
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                : 'border-red-300 bg-red-50 text-red-950',
+                ? 'bg-emerald-50 text-emerald-900'
+                : 'bg-red-50 text-red-900',
             )}
           >
-            <div className="flex items-center gap-2 font-medium">
+            <div className="flex items-center gap-2">
               {feedback.type === 'success' ? (
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
               ) : (
-                <AlertCircle className="size-4 shrink-0 text-red-700" aria-hidden="true" />
+                <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
               )}
               <span>{feedback.message}</span>
             </div>
             <button
               type="button"
               onClick={() => setFeedback(null)}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-black/5"
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg hover:bg-black/5"
               aria-label="Dismiss message"
             >
               <X className="size-4" aria-hidden="true" />
@@ -513,49 +543,52 @@ export function CrewBoardingChart({
           </div>
         )}
 
-        {/* Quick Search + Filter Bar (44px+ touch targets, 16px input text) */}
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="space-y-3 p-3.5">
-            <search>
-              <label htmlFor={searchInputId} className="visually-hidden">
-                Search by seat code, last 4 phone digits, PNR, or name
-              </label>
-              <div className="relative flex items-center">
-                <Search
-                  className="pointer-events-none absolute left-3 size-4 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  id={searchInputId}
-                  type="search"
-                  inputMode="search"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Seat, last 4 phone, PNR, name..."
-                  className="min-h-11 w-full rounded-md border border-slate-300 bg-white py-2 pl-9 pr-12 text-base text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-900"
-                />
-                {searchTerm && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchTerm('')}
-                    aria-label="Clear search"
-                    className="absolute right-0 inline-flex min-h-11 min-w-11 items-center justify-center text-slate-500 hover:text-slate-900"
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </search>
+        {/* Search + Segmented Status Filter */}
+        <div className={cn(SURFACE_CARD_CLASS, 'space-y-3 p-4')}>
+          <search>
+            <label htmlFor={searchInputId} className="visually-hidden">
+              Search by seat, phone, PNR, or name
+            </label>
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute left-3 size-4 text-zinc-400"
+                aria-hidden="true"
+              />
+              <input
+                id={searchInputId}
+                type="search"
+                inputMode="search"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Seat, last 4 phone, PNR, name..."
+                className="h-10 w-full rounded-lg border border-zinc-200/90 bg-zinc-50/70 py-2 pl-9 pr-10 text-sm text-zinc-950 placeholder:text-zinc-400 hover:border-zinc-300 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-950"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="Clear search"
+                  className="absolute right-0 inline-flex size-10 cursor-pointer items-center justify-center text-zinc-400 hover:text-zinc-950"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </search>
 
-            {/* Boarding Status Pills */}
-            <div className="grid grid-cols-3 gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Filter passengers by boarding status"
+              className="inline-flex items-center rounded-lg bg-zinc-100/90 p-1"
+            >
               {(
                 [
                   { id: 'ALL', label: `All (${summary.confirmedCount})` },
-                  { id: 'PENDING', label: `No-Show (${summary.notBoardedCount})` },
+                  { id: 'PENDING', label: `Pending (${summary.notBoardedCount})` },
                   { id: 'BOARDED', label: `Boarded (${summary.boardedCount})` },
                 ] as const
               ).map((tab) => (
@@ -564,10 +597,10 @@ export function CrewBoardingChart({
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
                   className={cn(
-                    'flex min-h-11 items-center justify-center rounded-md border px-2 text-xs font-semibold transition-colors',
+                    'h-7 cursor-pointer rounded-md px-3 text-xs font-medium transition-all tabular-nums',
                     statusFilter === tab.id
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100',
+                      ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-zinc-600 hover:text-zinc-950',
                   )}
                 >
                   {tab.label}
@@ -575,107 +608,82 @@ export function CrewBoardingChart({
               ))}
             </div>
 
-            {/* Stop Filter Chips (wrap cleanly -> zero horizontal scroll) */}
             {manifest.stops.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Filter by Boarding Stop
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStopFilter('ALL')}
-                    className={cn(
-                      'inline-flex min-h-11 items-center rounded-md border px-3 text-xs font-semibold transition-colors',
-                      selectedStopFilter === 'ALL'
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-                    )}
-                  >
-                    All Stops
-                  </button>
-                  {manifest.stops.slice(0, -1).map((stop) => {
-                    const count = stopCounts.get(stop.stopIndex) ?? 0;
-                    const active = selectedStopFilter === stop.stopIndex;
-                    return (
-                      <button
-                        key={stop.id}
-                        type="button"
-                        onClick={() => setSelectedStopFilter(stop.stopIndex)}
-                        className={cn(
-                          'inline-flex min-h-11 items-center gap-1 rounded-md border px-3 text-xs font-semibold transition-colors',
-                          active
-                            ? 'border-slate-900 bg-slate-900 text-white'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-                        )}
-                      >
-                        <span>
-                          #{stop.stopIndex} {stop.cityName}
-                        </span>
-                        <span
-                          className={cn(
-                            'rounded px-1.5 py-0.5 font-mono text-[10px]',
-                            active
-                              ? 'bg-white/20 text-white'
-                              : 'bg-slate-100 text-slate-600',
-                          )}
-                        >
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedStopFilter('ALL')}
+                  className={cn(
+                    'inline-flex h-8 cursor-pointer items-center rounded-full px-3 text-xs font-medium transition-colors',
+                    selectedStopFilter === 'ALL'
+                      ? 'bg-zinc-950 text-white'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70',
+                  )}
+                >
+                  All Stops
+                </button>
+                {manifest.stops.slice(0, -1).map((stop) => {
+                  const count = stopCounts.get(stop.stopIndex) ?? 0;
+                  const active = selectedStopFilter === stop.stopIndex;
+                  return (
+                    <button
+                      key={stop.id}
+                      type="button"
+                      onClick={() => setSelectedStopFilter(stop.stopIndex)}
+                      className={cn(
+                        'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors tabular-nums',
+                        active
+                          ? 'bg-zinc-950 text-white'
+                          : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70',
+                      )}
+                    >
+                      <span>{toDisplayTitle(stop.cityName)}</span>
+                      <span className={active ? 'text-zinc-300' : 'text-zinc-400'}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        {/* Passenger List Grouped by Stop -> Boarding Point */}
+        {/* Stop & Passenger Check-In List */}
         {groupedFiltered.length === 0 ? (
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="px-4 py-10 text-center text-xs text-slate-500">
-              {manifest.passengers.length === 0
-                ? 'No confirmed passengers on this trip yet.'
-                : 'No passengers match the selected stop, status, or search filter.'}
-            </CardContent>
-          </Card>
+          <div className={cn(SURFACE_CARD_CLASS, 'px-6 py-12 text-center text-xs text-zinc-500')}>
+            {manifest.passengers.length === 0
+              ? 'No passengers booked on this trip yet.'
+              : 'No passengers match the selected filters.'}
+          </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-6">
             {groupedFiltered.map((stopGroup) => (
               <section
                 key={stopGroup.fromStopIndex}
-                aria-label={`Stop ${stopGroup.fromCityName}`}
-                className="space-y-2.5"
+                aria-label={`Stop ${toDisplayTitle(stopGroup.fromCityName)}`}
+                className="space-y-3"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-300 bg-slate-900 px-3.5 py-2.5 text-white">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MapPin className="size-4 shrink-0 text-emerald-300" aria-hidden="true" />
-                    <span className="truncate text-sm font-semibold">
-                      #{stopGroup.fromStopIndex} {stopGroup.fromCityName}
-                    </span>
-                    <span className="font-mono text-xs text-slate-300">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="size-4 text-zinc-400" aria-hidden="true" />
+                    <h2 className="text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+                      {toDisplayTitle(stopGroup.fromCityName)}
+                    </h2>
+                    <span className="text-xs text-zinc-500 tabular-nums">
                       {formatOffsetMinutes(stopGroup.departureOffsetMins)}
                     </span>
                   </div>
-                  <Badge variant="outline" className="border-white/25 bg-white/10 font-mono text-white">
-                    {stopGroup.boardedCount} / {stopGroup.totalCount}
-                  </Badge>
+                  <span className="text-xs font-medium text-zinc-500 tabular-nums">
+                    {stopGroup.boardedCount} / {stopGroup.totalCount} boarded
+                  </span>
                 </div>
 
                 {stopGroup.boardingPointGroups.map((bpGroup) => (
-                  <div
-                    key={bpGroup.boardingPoint}
-                    className="space-y-2 rounded-lg border border-slate-200 bg-white p-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-600 break-words">
-                        Boarding: {bpGroup.boardingPoint}
-                      </h2>
-                      <span className="font-mono text-xs font-semibold text-slate-700">
-                        {bpGroup.boardedCount}/{bpGroup.passengers.length} boarded
-                      </span>
-                    </div>
+                  <div key={bpGroup.boardingPoint} className="space-y-2">
+                    <p className="px-1 text-xs font-medium text-zinc-500">
+                      {toDisplayTitle(bpGroup.boardingPoint)}
+                    </p>
 
                     <ul className="space-y-2.5">
                       {bpGroup.passengers.map((pax) => {
@@ -684,87 +692,84 @@ export function CrewBoardingChart({
                           <li
                             key={pax.passengerId}
                             className={cn(
-                              'rounded-lg border p-3 transition-colors',
-                              pax.isBoarded
-                                ? 'border-emerald-300 bg-emerald-50/40'
-                                : 'border-slate-200 bg-slate-50/60',
+                              SURFACE_CARD_INTERACTIVE_CLASS,
+                              'p-4 sm:p-5',
+                              pax.isBoarded && 'border-emerald-500/20 bg-emerald-50/25',
                             )}
                           >
-                            <div className="flex items-start justify-between gap-2.5">
-                              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="flex min-w-0 items-start gap-3">
                                 <span
                                   className={cn(
-                                    'inline-flex min-h-11 min-w-12 shrink-0 items-center justify-center rounded-md px-2 font-mono text-sm font-bold',
+                                    'inline-flex h-10 min-w-11 shrink-0 items-center justify-center rounded-lg px-2 text-sm font-semibold tabular-nums',
                                     pax.isBoarded
                                       ? 'bg-emerald-700 text-white'
-                                      : 'bg-slate-900 text-white',
+                                      : 'bg-zinc-950 text-white',
                                   )}
                                 >
                                   {pax.seatCode}
                                 </span>
-                                <div className="min-w-0 flex-1 space-y-0.5">
-                                  <p className="text-sm font-semibold text-slate-900 break-words">
-                                    {pax.name}{' '}
-                                    <span className="text-xs font-normal text-slate-500">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <p className="text-sm font-semibold text-zinc-950 break-words">
+                                    {toDisplayTitle(pax.name)}{' '}
+                                    <span className="text-xs font-normal text-zinc-400 tabular-nums">
                                       ({pax.age}
                                       {pax.gender.charAt(0)})
                                     </span>
                                   </p>
-                                  <p className="text-xs text-slate-600 break-words">
-                                    Drop: {pax.toCityName} ({pax.droppingPoint})
+                                  <p className="text-xs text-zinc-500 break-words">
+                                    Drop: {toDisplayTitle(pax.toCityName)} ·{' '}
+                                    {toDisplayTitle(pax.droppingPoint)}
                                   </p>
-                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                    <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                                    <span className={IDENTIFIER_TAG_CLASS}>
                                       {pax.pnr}
                                     </span>
-                                    <span className="font-mono text-xs text-slate-600">
-                                      {pax.phone}
-                                    </span>
+                                    <span className="tabular-nums">{pax.phone}</span>
                                   </div>
                                 </div>
                               </div>
-                            </div>
 
-                            {/* One-Thumb Action Row (44px+ / 48px touch targets, zero overflow) */}
-                            <div className="mt-3 flex flex-wrap items-center gap-2">
-                              <a
-                                href={`tel:${pax.phone}`}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-900 hover:bg-slate-100"
-                                aria-label={`Call ${pax.name} at ${pax.phone}`}
-                              >
-                                <Phone className="size-4 text-slate-700" aria-hidden="true" />
-                                <span>Call</span>
-                              </a>
+                              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:shrink-0">
+                                <a
+                                  href={`tel:${pax.phone}`}
+                                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-3.5 text-sm font-medium text-zinc-700 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all hover:bg-zinc-50 hover:text-zinc-950 active:scale-[0.99] sm:w-auto"
+                                  aria-label={`Call ${toDisplayTitle(pax.name)} at ${pax.phone}`}
+                                >
+                                  <Phone className="size-3.5" aria-hidden="true" />
+                                  <span>Call</span>
+                                </a>
 
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                aria-pressed={pax.isBoarded}
-                                onClick={() =>
-                                  boardingMutation.mutate({
-                                    passengerId: pax.passengerId,
-                                    isBoarded: !pax.isBoarded,
-                                  })
-                                }
-                                className={cn(
-                                  'inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors disabled:opacity-60',
-                                  pax.isBoarded
-                                    ? 'border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800'
-                                    : 'border-slate-900 bg-white text-slate-900 hover:bg-slate-100',
-                                )}
-                              >
-                                {pax.isBoarded ? (
-                                  <>
-                                    <Check className="size-4" aria-hidden="true" />
-                                    <span>Boarded</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <UserCheck className="size-4" aria-hidden="true" />
-                                    <span>Mark Boarded</span>
-                                  </>
-                                )}
-                              </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  aria-pressed={pax.isBoarded}
+                                  onClick={() =>
+                                    boardingMutation.mutate({
+                                      passengerId: pax.passengerId,
+                                      isBoarded: !pax.isBoarded,
+                                    })
+                                  }
+                                  className={cn(
+                                    'inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-all active:scale-[0.99] disabled:opacity-60 sm:w-auto',
+                                    pax.isBoarded
+                                      ? 'bg-emerald-700 text-white shadow-xs hover:bg-emerald-800'
+                                      : 'bg-zinc-950 text-white shadow-xs hover:bg-zinc-800',
+                                  )}
+                                >
+                                  {pax.isBoarded ? (
+                                    <>
+                                      <Check className="size-3.5" aria-hidden="true" />
+                                      <span>Boarded</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserCheck className="size-3.5" aria-hidden="true" />
+                                      <span>Mark Boarded</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </li>
                         );
@@ -778,52 +783,52 @@ export function CrewBoardingChart({
         )}
       </div>
 
-      {/* Print-Ready Trip Chart / Manifest (Visible when printing) */}
+      {/* Print-Ready Trip Manifest */}
       <div className="hidden print:block busos-manifest-printable">
-        <div className="space-y-4 text-xs text-slate-900">
-          <div className="flex items-start justify-between border-b border-slate-300 pb-3">
+        <div className="space-y-4 text-xs text-zinc-950">
+          <div className="flex items-start justify-between border-b border-zinc-300 pb-3">
             <div>
               <h1 className="text-base font-bold">
                 {trip.operatorName} — Trip Boarding Manifest
               </h1>
-              <p className="mt-0.5 font-semibold">{trip.routeName}</p>
-              <p className="text-[11px] text-slate-600">
-                Date: {trip.travelDate} | Bus: {trip.busNumber} | Coach:{' '}
-                {trip.coachLayoutName} | Driver: {trip.driverName} ({trip.driverPhone})
+              <p className="mt-0.5 font-semibold">{routeTitle}</p>
+              <p className="text-[11px] text-zinc-600 tabular-nums">
+                Date: {displayDate} | Bus: {formatBusPlate(trip.busNumber)} | Coach:{' '}
+                {toDisplayTitle(trip.coachLayoutName)} | Driver:{' '}
+                {toDisplayTitle(trip.driverName)} ({trip.driverPhone})
               </p>
             </div>
-            <div className="text-right font-mono">
+            <div className="text-right tabular-nums">
               <p className="font-bold">
                 {summary.boardedCount} / {summary.confirmedCount} Boarded
               </p>
-              <p className="text-[11px] text-slate-600">
-                No-Show: {summary.notBoardedCount} | Capacity: {trip.totalSeats}
+              <p className="text-[11px] text-zinc-600">
+                Remaining: {summary.notBoardedCount} | Capacity: {trip.totalSeats}
               </p>
             </div>
           </div>
 
           {groupedAllForPrint.map((stopGroup) => (
             <div key={`print-${stopGroup.fromStopIndex}`} className="space-y-2">
-              <h2 className="border-b border-slate-200 bg-slate-100 px-2 py-1 font-bold">
-                Stop #{stopGroup.fromStopIndex}: {stopGroup.fromCityName} (
-                {formatOffsetMinutes(stopGroup.departureOffsetMins)}) —{' '}
+              <h2 className="border-b border-zinc-200 bg-zinc-100 px-2 py-1 font-bold tabular-nums">
+                {toDisplayTitle(stopGroup.fromCityName)} ({formatOffsetMinutes(stopGroup.departureOffsetMins)}) —{' '}
                 {stopGroup.boardedCount}/{stopGroup.totalCount} Boarded
               </h2>
 
               {stopGroup.boardingPointGroups.map((bpGroup) => (
                 <div key={`print-bp-${bpGroup.boardingPoint}`} className="space-y-1">
-                  <p className="px-2 text-[11px] font-semibold uppercase text-slate-700">
-                    Boarding Point: {bpGroup.boardingPoint}
+                  <p className="px-2 text-[11px] font-semibold uppercase text-zinc-700">
+                    Boarding Point: {toDisplayTitle(bpGroup.boardingPoint)}
                   </p>
-                  <table className="w-full border-collapse border border-slate-300 text-left text-[11px]">
+                  <table className="w-full border-collapse border border-zinc-300 text-left text-[11px]">
                     <thead>
-                      <tr className="bg-slate-50">
-                        <th className="border border-slate-300 px-2 py-1">Seat</th>
-                        <th className="border border-slate-300 px-2 py-1">PNR</th>
-                        <th className="border border-slate-300 px-2 py-1">Passenger</th>
-                        <th className="border border-slate-300 px-2 py-1">Phone</th>
-                        <th className="border border-slate-300 px-2 py-1">Dropping</th>
-                        <th className="border border-slate-300 px-2 py-1 text-center">
+                      <tr className="bg-zinc-50">
+                        <th className="border border-zinc-300 px-2 py-1">Seat</th>
+                        <th className="border border-zinc-300 px-2 py-1">PNR</th>
+                        <th className="border border-zinc-300 px-2 py-1">Passenger</th>
+                        <th className="border border-zinc-300 px-2 py-1">Phone</th>
+                        <th className="border border-zinc-300 px-2 py-1">Dropping</th>
+                        <th className="border border-zinc-300 px-2 py-1 text-center">
                           Boarded
                         </th>
                       </tr>
@@ -831,22 +836,22 @@ export function CrewBoardingChart({
                     <tbody>
                       {bpGroup.passengers.map((pax) => (
                         <tr key={`print-pax-${pax.passengerId}`}>
-                          <td className="border border-slate-300 px-2 py-1 font-mono font-bold">
+                          <td className="border border-zinc-300 px-2 py-1 font-semibold tabular-nums">
                             {pax.seatCode}
                           </td>
-                          <td className="border border-slate-300 px-2 py-1 font-mono">
+                          <td className="border border-zinc-300 px-2 py-1 font-mono">
                             {pax.pnr}
                           </td>
-                          <td className="border border-slate-300 px-2 py-1">
-                            {pax.name} ({pax.age}/{pax.gender.charAt(0)})
+                          <td className="border border-zinc-300 px-2 py-1">
+                            {toDisplayTitle(pax.name)} ({pax.age}/{pax.gender.charAt(0)})
                           </td>
-                          <td className="border border-slate-300 px-2 py-1 font-mono">
+                          <td className="border border-zinc-300 px-2 py-1 tabular-nums">
                             {pax.phone}
                           </td>
-                          <td className="border border-slate-300 px-2 py-1">
-                            {pax.toCityName} ({pax.droppingPoint})
+                          <td className="border border-zinc-300 px-2 py-1">
+                            {toDisplayTitle(pax.toCityName)} ({toDisplayTitle(pax.droppingPoint)})
                           </td>
-                          <td className="border border-slate-300 px-2 py-1 text-center font-mono font-bold">
+                          <td className="border border-zinc-300 px-2 py-1 text-center font-bold">
                             {pax.isBoarded ? 'YES' : '[  ]'}
                           </td>
                         </tr>

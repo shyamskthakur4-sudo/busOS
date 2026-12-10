@@ -6,6 +6,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buildWhatsAppTicketUrl } from '@/lib/pos/receipt';
 import type { BookingDetailRecord } from '@/lib/services/bookings';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  formatDisplayTimestamp,
+  formatRouteDisplay,
+  hasDistinctRouteSubtitle,
+  IDENTIFIER_TAG_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
 import { formatCurrency } from '@/lib/utils';
 
 interface TicketReceiptDialogProps {
@@ -69,33 +79,38 @@ export function TicketReceiptDialog({
   return (
     <dialog
       ref={dialogRef}
+      closedby="any"
       aria-labelledby="ticket-receipt-dialog-title"
-      className="m-auto w-full max-w-xl rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+      className="m-auto w-full max-w-xl rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
       onClose={onClose}
     >
       {booking && (
         <div className="busos-ticket-printable">
           {/* Header */}
-          <div className="flex items-start justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
+          <div className="flex items-start justify-between border-b border-zinc-100 px-6 py-5">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <CheckCircle2
-                  className="size-4 text-emerald-700 busos-no-print"
+                  className="size-4 text-emerald-600 busos-no-print"
                   aria-hidden="true"
                 />
-                <h1 id="ticket-receipt-dialog-title" className="text-sm font-semibold text-slate-900">
-                  {operatorName} — E-Ticket Receipt
+                <h1
+                  id="ticket-receipt-dialog-title"
+                  className="text-sm font-semibold tracking-[-0.02em] text-zinc-950"
+                >
+                  {operatorName} · Ticket Receipt
                 </h1>
               </div>
               {operatorGstNumber && (
-                <p className="font-mono text-[11px] text-slate-500">
-                  GSTIN: {operatorGstNumber}
+                <p className="text-[11px] text-zinc-500 tabular-nums">
+                  GSTIN {operatorGstNumber}
                 </p>
               )}
             </div>
 
             <div className="flex items-center gap-2">
               <Badge
+                dot
                 variant={
                   booking.status === 'CONFIRMED'
                     ? 'available'
@@ -104,12 +119,16 @@ export function TicketReceiptDialog({
                       : 'destructive'
                 }
               >
-                {booking.status}
+                {booking.status === 'CONFIRMED'
+                  ? 'Confirmed'
+                  : booking.status === 'PARTIAL_CANCEL'
+                    ? 'Partial Cancel'
+                    : 'Cancelled'}
               </Badge>
               <button
                 type="button"
                 onClick={onClose}
-                className="busos-no-print rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                className="busos-no-print cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
                 aria-label="Close ticket receipt"
               >
                 <X className="size-4" aria-hidden="true" />
@@ -118,98 +137,107 @@ export function TicketReceiptDialog({
           </div>
 
           {/* Ticket Body */}
-          <div className="space-y-4 px-5 py-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
+          <div className="space-y-5 px-6 py-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-zinc-50 px-4 py-3.5">
               <div>
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                  PNR Number
-                </p>
-                <p className="font-mono text-lg font-bold tracking-wider text-slate-900">
-                  {booking.pnr}
+                <p className="text-[11px] font-medium text-zinc-500">PNR</p>
+                <p className="mt-1">
+                  <span className="inline-flex items-center rounded-md bg-zinc-950 px-2.5 py-1 font-mono text-sm font-semibold tracking-wider text-white">
+                    {booking.pnr}
+                  </span>
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+                <p className="text-[11px] font-medium text-zinc-500">
                   Travel Date &amp; Coach
                 </p>
-                <p className="font-mono font-semibold text-slate-900">
-                  {booking.travelDate} · {booking.busNumber}
-                </p>
+                <div className="mt-1 flex items-center justify-end gap-2">
+                  <span className="font-semibold text-zinc-950 tabular-nums">
+                    {formatDisplayDate(booking.travelDate)}
+                  </span>
+                  <span className={IDENTIFIER_TAG_CLASS}>
+                    {formatBusPlate(booking.busNumber)}
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="grid gap-3 rounded-md border border-slate-200 p-3.5 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="text-[11px] text-slate-500">Route</p>
-                <p className="font-semibold text-slate-900">{booking.routeName}</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Journey Segment</p>
-                <p className="font-semibold text-slate-900">
-                  {booking.fromCity} → {booking.toCity}
+                <p className="text-[11px] text-zinc-500">Journey</p>
+                <p className="mt-0.5 font-semibold text-zinc-950">
+                  {formatCityPair(booking.fromCity, booking.toCity)}
                 </p>
+                {hasDistinctRouteSubtitle(
+                  booking.routeName,
+                  booking.fromCity,
+                  booking.toCity,
+                ) && (
+                  <p className="text-[11px] text-zinc-500">
+                    {formatRouteDisplay(booking.routeName)}
+                  </p>
+                )}
               </div>
               <div>
-                <p className="text-[11px] text-slate-500">Issued By</p>
-                <p className="text-slate-800">
-                  {booking.bookedByUserName} ({booking.channel})
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-500">Issued Timestamp</p>
-                <p className="font-mono text-slate-700">
-                  {new Date(booking.createdAt).toLocaleString('en-IN')}
+                <p className="text-[11px] text-zinc-500">Issued</p>
+                <p className="mt-0.5 text-zinc-700">
+                  {toDisplayTitle(booking.bookedByUserName)} ·{' '}
+                  <span className="text-zinc-500 tabular-nums">
+                    {formatDisplayTimestamp(booking.createdAt)}
+                  </span>
                 </p>
               </div>
             </div>
 
             {/* Passengers Table */}
-            <div className="overflow-hidden rounded-md border border-slate-200">
+            <div className="overflow-hidden border-y border-zinc-100">
               <table className="w-full text-left text-xs">
                 <caption className="visually-hidden">
                   Passengers on ticket {booking.pnr}
                 </caption>
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                <thead className="border-b border-zinc-100 text-zinc-500">
                   <tr>
-                    <th scope="col" className="px-3 py-2 font-semibold">
+                    <th scope="col" className="py-2.5 pr-3 font-medium">
                       Seat
                     </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
+                    <th scope="col" className="px-3 py-2.5 font-medium">
                       Passenger
                     </th>
-                    <th scope="col" className="px-3 py-2 font-semibold">
+                    <th scope="col" className="px-3 py-2.5 font-medium">
                       Boarding → Dropping
                     </th>
-                    <th scope="col" className="px-3 py-2 text-right font-semibold">
+                    <th scope="col" className="py-2.5 pl-3 text-right font-medium">
                       Status
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-zinc-100">
                   {booking.passengers.map((pax) => (
                     <tr key={pax.id}>
-                      <td className="px-3 py-2 font-mono font-bold text-slate-900">
+                      <td className="py-2.5 pr-3 font-semibold text-zinc-950 tabular-nums">
                         {pax.seatCode}
                       </td>
-                      <td className="px-3 py-2">
-                        <p className="font-medium text-slate-900">
-                          {pax.name} ({pax.age}
+                      <td className="px-3 py-2.5">
+                        <p className="font-medium text-zinc-950">
+                          {toDisplayTitle(pax.name)} ({pax.age}
                           {pax.gender.charAt(0)})
                         </p>
-                        <p className="font-mono text-[11px] text-slate-500">
+                        <p className="text-[11px] text-zinc-500 tabular-nums">
                           {pax.phone}
                         </p>
                       </td>
-                      <td className="px-3 py-2 text-slate-700">
-                        <p>{pax.boardingPoint}</p>
-                        <p className="text-[11px] text-slate-500">→ {pax.droppingPoint}</p>
+                      <td className="px-3 py-2.5 text-zinc-700">
+                        <p>{toDisplayTitle(pax.boardingPoint)}</p>
+                        <p className="text-[11px] text-zinc-500">
+                          → {toDisplayTitle(pax.droppingPoint)}
+                        </p>
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="py-2.5 pl-3 text-right">
                         <Badge
+                          dot
                           variant={pax.status === 'CONFIRMED' ? 'available' : 'destructive'}
-                          className="text-[10px]"
                         >
-                          {pax.status}
+                          {pax.status === 'CONFIRMED' ? 'Confirmed' : 'Cancelled'}
                         </Badge>
                       </td>
                     </tr>
@@ -219,27 +247,29 @@ export function TicketReceiptDialog({
             </div>
 
             {/* Fare Summary */}
-            <div className="space-y-1.5 rounded-md border border-slate-200 bg-slate-50 px-4 py-3">
-              <div className="flex items-center justify-between text-slate-600">
+            <div className="space-y-1.5 rounded-xl bg-zinc-50 px-4 py-3.5">
+              <div className="flex items-center justify-between text-zinc-600">
                 <span>Base Fare</span>
-                <span className="font-mono">{formatCurrency(baseFare, currency)}</span>
+                <span className="tabular-nums">
+                  {formatCurrency(baseFare, currency)}
+                </span>
               </div>
-              <div className="flex items-center justify-between text-slate-600">
+              <div className="flex items-center justify-between text-zinc-600">
                 <span>GST</span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {formatCurrency(booking.gstAmount, currency)}
                 </span>
               </div>
-              <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-sm font-semibold text-slate-900">
+              <div className="flex items-center justify-between border-t border-zinc-200/70 pt-2 text-sm font-semibold text-zinc-950">
                 <span>Total Fare</span>
-                <span className="font-mono">
+                <span className="tabular-nums">
                   {formatCurrency(booking.totalFare, currency)}
                 </span>
               </div>
               {Number(booking.refundedAmount) > 0 && (
-                <div className="flex items-center justify-between text-emerald-800">
-                  <span>Refunded (CREDIT Ledger)</span>
-                  <span className="font-mono font-semibold">
+                <div className="flex items-center justify-between text-emerald-700">
+                  <span>Refunded</span>
+                  <span className="font-semibold tabular-nums">
                     -{formatCurrency(booking.refundedAmount, currency)}
                   </span>
                 </div>
@@ -248,20 +278,24 @@ export function TicketReceiptDialog({
           </div>
 
           {/* Actions */}
-          <div className="busos-no-print flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="busos-no-print flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-4">
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={handlePrint}>
                 <Printer className="size-3.5" aria-hidden="true" />
                 Print Ticket
               </Button>
-              <Button asChild size="sm" className="bg-emerald-700 text-white hover:bg-emerald-800">
+              <Button
+                asChild
+                size="sm"
+                className="bg-emerald-700 text-white hover:bg-emerald-800"
+              >
                 <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                   <MessageCircle className="size-3.5" aria-hidden="true" />
                   Share on WhatsApp
                 </a>
               </Button>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={onClose} autoFocus>
+            <Button type="button" variant="ghost" size="sm" onClick={onClose} autoFocus>
               Done
             </Button>
           </div>

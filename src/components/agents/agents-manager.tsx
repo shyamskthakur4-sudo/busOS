@@ -10,7 +10,6 @@ import {
   Edit3,
   Plus,
   RefreshCw,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -18,17 +17,11 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import type { AgentSummaryRecord } from '@/lib/services/agents';
+import { SURFACE_CARD_CLASS, toDisplayTitle } from '@/lib/ui-format';
 import { cn, formatCurrency } from '@/lib/utils';
 
 interface AgentsManagerProps {
@@ -120,7 +113,7 @@ export function AgentsManager({
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(data.error ?? 'Failed to load B2B agents');
+        throw new Error(data.error ?? 'Failed to load agents');
       }
       return data.agents ?? [];
     },
@@ -149,7 +142,7 @@ export function AgentsManager({
         error?: string;
       };
       if (!res.ok || !data.agent) {
-        throw new Error(data.error ?? 'Failed to create B2B agent');
+        throw new Error(data.error ?? 'Failed to add agent');
       }
       return data.agent;
     },
@@ -158,14 +151,14 @@ export function AgentsManager({
       setCreateOpen(false);
       setFeedback({
         type: 'success',
-        message: `Created B2B agent "${agent.fullName}" (${agent.commissionPct}% commission, ${formatCurrency(agent.creditLimit, currency)} credit limit).`,
+        message: `Added agent "${agent.fullName}" (${agent.commissionPct}% commission).`,
       });
       await queryClient.invalidateQueries({ queryKey: ['agents', operatorId] });
     },
     onError: (err) => {
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to create agent',
+        message: err instanceof Error ? err.message : 'Unable to add agent',
       });
     },
   });
@@ -198,7 +191,7 @@ export function AgentsManager({
       setEditingAgent(null);
       setFeedback({
         type: 'success',
-        message: `Updated "${agent.fullName}" (${agent.isActive ? 'ACTIVE' : 'SUSPENDED'}, limit ${formatCurrency(agent.creditLimit, currency)}, comm ${agent.commissionPct}%).`,
+        message: `Updated "${agent.fullName}".`,
       });
       await queryClient.invalidateQueries({ queryKey: ['agents', operatorId] });
     },
@@ -241,7 +234,7 @@ export function AgentsManager({
       setWalletModalError(null);
       setFeedback({
         type: 'success',
-        message: `Posted ${entry?.type} of ${formatCurrency(entry?.amount ?? 0, currency)} (Ref: ${entry?.referenceId}). Live balance: ${formatCurrency(data.walletBalanceAfter ?? 0, currency)}.`,
+        message: `Updated wallet by ${formatCurrency(entry?.amount ?? 0, currency)}. Balance: ${formatCurrency(data.walletBalanceAfter ?? 0, currency)}.`,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agents', operatorId] }),
@@ -288,8 +281,8 @@ export function AgentsManager({
     setWalletRef('');
     setWalletDesc(
       defaultType === 'CREDIT'
-        ? 'NEFT / IMPS Wallet Recharge'
-        : 'Manual Settlement Deduction',
+        ? 'Bank transfer wallet top-up'
+        : 'Manual settlement adjustment',
     );
     walletDialogRef.current?.showModal();
   }
@@ -336,28 +329,25 @@ export function AgentsManager({
   }, [walletTarget, walletAmount, walletType]);
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-            B2B Agents, Credit Limits &amp; Wallet Operations
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+            Agents
           </h1>
-          <p className="text-xs text-slate-500">
-            Manage travel agency accounts, commission rates, atomic{' '}
-            <code className="font-mono text-slate-700">ledger_entries</code> recharges,
-            and live credit exposure for{' '}
-            <strong className="text-slate-800">{operatorName}</strong>.
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Partner agencies, credit limits, and wallet balances for {operatorName}.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/agent/book">Open Agent Portal →</Link>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/agent/book">Agent Portal →</Link>
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={() => void agentsQuery.refetch()}
             disabled={agentsQuery.isFetching}
@@ -368,69 +358,50 @@ export function AgentsManager({
             />
             Refresh
           </Button>
-          <Button type="button" size="sm" onClick={openCreateModal}>
-            <Plus className="size-3.5" aria-hidden="true" />
-            New B2B Agent
+          <Button type="button" onClick={openCreateModal}>
+            <Plus className="size-4" aria-hidden="true" />
+            Add Agent
           </Button>
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              B2B Partner Agencies
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-              {kpis.activeCount}{' '}
-              <span className="text-xs font-normal text-slate-500">
-                / {kpis.totalAgents} active
-              </span>
-            </p>
-          </CardContent>
-        </Card>
+      {/* Summary Strip */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={cn(SURFACE_CARD_CLASS, 'p-5')}>
+          <p className="text-xs font-medium text-zinc-500">Active Agencies</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 tabular-nums">
+            {kpis.activeCount}
+            <span className="ml-1 text-xs font-normal text-zinc-400">
+              / {kpis.totalAgents}
+            </span>
+          </p>
+        </div>
 
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Combined Wallet Balance
-            </p>
-            <p
-              className={cn(
-                'mt-1 font-mono text-xl font-bold',
-                Number(kpis.totalWallet) < 0 ? 'text-amber-800' : 'text-slate-900',
-              )}
-            >
-              {formatCurrency(kpis.totalWallet, currency)}
-            </p>
-          </CardContent>
-        </Card>
+        <div className={cn(SURFACE_CARD_CLASS, 'p-5')}>
+          <p className="text-xs font-medium text-zinc-500">Wallet Balance</p>
+          <p
+            className={cn(
+              'mt-1.5 text-2xl font-semibold tracking-[-0.02em] tabular-nums',
+              Number(kpis.totalWallet) < 0 ? 'text-amber-700' : 'text-zinc-950',
+            )}
+          >
+            {formatCurrency(kpis.totalWallet, currency)}
+          </p>
+        </div>
 
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Total Purchasing Power
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold text-emerald-800">
-              {formatCurrency(kpis.totalAvailable, currency)}
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Credit lines: {formatCurrency(kpis.totalCreditLimit, currency)}
-            </p>
-          </CardContent>
-        </Card>
+        <div className={cn(SURFACE_CARD_CLASS, 'p-5')}>
+          <p className="text-xs font-medium text-zinc-500">Available Credit</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-emerald-700 tabular-nums">
+            {formatCurrency(kpis.totalAvailable, currency)}
+          </p>
+        </div>
 
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Ledger-Verified Bookings
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold text-slate-900">
-              {kpis.totalBookings}
-            </p>
-          </CardContent>
-        </Card>
+        <div className={cn(SURFACE_CARD_CLASS, 'p-5')}>
+          <p className="text-xs font-medium text-zinc-500">Total Bookings</p>
+          <p className="mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-zinc-950 tabular-nums">
+            {kpis.totalBookings}
+          </p>
+        </div>
       </div>
 
       {feedback && (
@@ -438,24 +409,24 @@ export function AgentsManager({
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           className={cn(
-            'flex items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs',
+            'flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'success'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950',
+              ? 'bg-emerald-50 text-emerald-900'
+              : 'bg-red-50 text-red-900',
           )}
         >
-          <div className="flex items-center gap-2 font-medium">
+          <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
             ) : (
-              <AlertCircle className="size-4 shrink-0 text-red-700" aria-hidden="true" />
+              <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="rounded p-0.5 hover:bg-black/5"
+            className="cursor-pointer rounded p-1 hover:bg-black/5"
             aria-label="Dismiss notification"
           >
             <X className="size-3.5" aria-hidden="true" />
@@ -464,162 +435,143 @@ export function AgentsManager({
       )}
 
       {/* Agents Directory Table */}
-      <Card className="border-slate-200 bg-white">
-        <CardHeader className="border-b border-slate-100 pb-3">
-          <CardTitle className="flex items-center gap-2">
-            <Users className="size-4 text-slate-900" aria-hidden="true" />
-            Registered B2B Agents ({agents.length})
-          </CardTitle>
-          <CardDescription>
-            Wallet balances, available purchasing power (balance + credit limit), and booking
-            counts derived strictly from immutable <code className="font-mono">ledger_entries</code>.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          {agents.length === 0 ? (
-            <div className="px-6 py-12 text-center text-xs text-slate-500">
-              <p className="font-medium text-slate-800">No B2B agents registered yet</p>
-              <p className="mt-1">
-                Create your first B2B agent account to configure credit limits, commission rates,
-                and wallet deposits.
-              </p>
-              <Button type="button" size="sm" className="mt-4" onClick={openCreateModal}>
-                <Plus className="size-3.5" aria-hidden="true" />
-                Create First B2B Agent
-              </Button>
-            </div>
-          ) : (
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby="b2b-agents-table-caption"
-              className="overflow-x-auto"
-            >
-              <table className="w-full text-left text-xs">
-                <caption id="b2b-agents-table-caption" className="visually-hidden">
-                  B2B agents with live wallet balance, available credit, commission rate, and bookings
-                </caption>
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <tr>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Agent / Agency
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Commission
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Wallet Balance
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Credit Limit
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Available Credit
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Total Bookings
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Operations
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {agents.map((agent) => {
-                    const balanceNum = Number(agent.walletBalance);
-                    const availNum = Number(agent.availableCredit);
-                    return (
-                      <tr key={agent.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 align-middle">
-                          <p className="font-semibold text-slate-900">{agent.fullName}</p>
-                          <p className="font-mono text-[11px] text-slate-500">
-                            {agent.phone}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <Badge variant={agent.isActive ? 'available' : 'destructive'}>
-                            {agent.isActive ? 'ACTIVE' : 'SUSPENDED'}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle font-mono font-semibold text-slate-900">
-                          {agent.commissionPct}%
-                        </td>
-                        <td
-                          className={cn(
-                            'px-4 py-3 text-right align-middle font-mono font-semibold',
-                            balanceNum < 0 ? 'text-amber-800' : 'text-slate-900',
-                          )}
-                        >
-                          {formatCurrency(agent.walletBalance, currency)}
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle font-mono text-slate-700">
-                          {formatCurrency(agent.creditLimit, currency)}
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle">
-                          <Badge
-                            variant={availNum <= 0 ? 'destructive' : 'available'}
-                            className="font-mono"
+      <div className={cn(SURFACE_CARD_CLASS, 'overflow-hidden')}>
+        {agents.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-zinc-950">No partner agents yet</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Add an agent account to set commission rates and credit limits.
+            </p>
+          </div>
+        ) : (
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby="b2b-agents-table-caption"
+            className="overflow-x-auto"
+          >
+            <table className="w-full text-left text-xs">
+              <caption id="b2b-agents-table-caption" className="visually-hidden">
+                Partner agents with wallet balances, credit limits, and commissions
+              </caption>
+              <thead className="border-b border-zinc-100 text-zinc-500">
+                <tr>
+                  <th scope="col" className="px-6 py-3.5 font-medium">
+                    Agency
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Commission
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Wallet
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Credit Limit
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Available
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Bookings
+                  </th>
+                  <th scope="col" className="px-6 py-3.5 text-right font-medium">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {agents.map((agent) => {
+                  const balanceNum = Number(agent.walletBalance);
+                  const availNum = Number(agent.availableCredit);
+                  return (
+                    <tr
+                      key={agent.id}
+                      className="transition-colors hover:bg-zinc-50/70"
+                    >
+                      <td className="px-6 py-4 align-middle">
+                        <p className="font-semibold text-zinc-950">
+                          {toDisplayTitle(agent.fullName)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500 tabular-nums">
+                          {agent.phone}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <Badge dot variant={agent.isActive ? 'available' : 'destructive'}>
+                          {agent.isActive ? 'Active' : 'Suspended'}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-4 text-right align-middle font-medium text-zinc-700 tabular-nums">
+                        {agent.commissionPct}%
+                      </td>
+                      <td
+                        className={cn(
+                          'px-4 py-4 text-right align-middle font-medium tabular-nums',
+                          balanceNum < 0 ? 'text-amber-700' : 'text-zinc-950',
+                        )}
+                      >
+                        {formatCurrency(agent.walletBalance, currency)}
+                      </td>
+                      <td className="px-4 py-4 text-right align-middle text-zinc-600 tabular-nums">
+                        {formatCurrency(agent.creditLimit, currency)}
+                      </td>
+                      <td
+                        className={cn(
+                          'px-4 py-4 text-right align-middle font-semibold tabular-nums',
+                          availNum <= 0 ? 'text-red-600' : 'text-emerald-700',
+                        )}
+                      >
+                        {formatCurrency(agent.availableCredit, currency)}
+                      </td>
+                      <td className="px-4 py-4 text-right align-middle text-zinc-700 tabular-nums">
+                        {agent.totalBookings}
+                      </td>
+                      <td className="px-6 py-4 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openWalletModal(agent, 'CREDIT')}
                           >
-                            {formatCurrency(agent.availableCredit, currency)}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle font-mono font-semibold text-slate-900">
-                          {agent.totalBookings}
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="h-7 px-2.5 text-[11px]"
-                              onClick={() => openWalletModal(agent, 'CREDIT')}
-                            >
-                              <Wallet className="size-3" aria-hidden="true" />
-                              Recharge / Adjust
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-[11px]"
-                              onClick={() => openEditModal(agent)}
-                            >
-                              <Edit3 className="size-3" aria-hidden="true" />
-                              Edit
-                            </Button>
-                            <Button
-                              asChild
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2.5 text-[11px]"
-                            >
-                              <Link href={`/dashboard/agents/${agent.id}/ledger`}>
-                                <BookOpen className="size-3" aria-hidden="true" />
-                                Statement
-                              </Link>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                            <Wallet className="size-3.5" aria-hidden="true" />
+                            Recharge
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditModal(agent)}
+                          >
+                            <Edit3 className="size-3.5" aria-hidden="true" />
+                            Edit
+                          </Button>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/dashboard/agents/${agent.id}/ledger`}>
+                              <BookOpen className="size-3.5" aria-hidden="true" />
+                              Statement
+                            </Link>
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
-      {/* Create B2B Agent Modal */}
+      {/* Add Agent Modal */}
       <dialog
         ref={createDialogRef}
-        aria-labelledby="create-agent-dialog-title"
         closedby="any"
-        className="m-auto w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        aria-labelledby="create-agent-dialog-title"
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
         onClose={() => setCreateOpen(false)}
       >
         <form
@@ -628,21 +580,21 @@ export function AgentsManager({
             createMutation.mutate();
           }}
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h1 id="create-agent-dialog-title" className="text-sm font-semibold">
-              Create B2B Agent Account
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+            <h1 id="create-agent-dialog-title" className="text-sm font-semibold tracking-[-0.02em]">
+              Add Agent
             </h1>
             <button
               type="button"
               onClick={() => createDialogRef.current?.close()}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
               aria-label="Close dialog"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="space-y-3.5 px-5 py-4 text-xs">
+          <div className="space-y-4 px-6 py-5 text-xs">
             <div className="space-y-1.5">
               <Label htmlFor={createNameId}>Agency / Agent Name</Label>
               <Input
@@ -656,7 +608,7 @@ export function AgentsManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={createPhoneId}>Contact Phone</Label>
+              <Label htmlFor={createPhoneId}>Phone Number</Label>
               <Input
                 id={createPhoneId}
                 type="tel"
@@ -677,6 +629,7 @@ export function AgentsManager({
                   inputMode="decimal"
                   value={newCreditLimit}
                   onChange={(e) => setNewCreditLimit(e.target.value)}
+                  className="tabular-nums"
                   required
                 />
               </div>
@@ -688,28 +641,26 @@ export function AgentsManager({
                   inputMode="decimal"
                   value={newCommissionPct}
                   onChange={(e) => setNewCommissionPct(e.target.value)}
+                  className="tabular-nums"
                   required
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 rounded-md border border-slate-200 bg-slate-50 p-3">
-              <div className="space-y-1">
-                <Label htmlFor={createDepositId} className="text-[11px]">
-                  Opening Deposit (Optional)
-                </Label>
+            <div className="grid grid-cols-2 gap-3 border-t border-zinc-100 pt-3">
+              <div className="space-y-1.5">
+                <Label htmlFor={createDepositId}>Opening Deposit (Optional)</Label>
                 <Input
                   id={createDepositId}
                   type="text"
                   inputMode="decimal"
                   value={newInitialDeposit}
                   onChange={(e) => setNewInitialDeposit(e.target.value)}
+                  className="tabular-nums"
                 />
               </div>
-              <div className="space-y-1">
-                <Label htmlFor={createRefId} className="text-[11px]">
-                  UTR / Reference (Optional)
-                </Label>
+              <div className="space-y-1.5">
+                <Label htmlFor={createRefId}>Payment Reference</Label>
                 <Input
                   id={createRefId}
                   value={newInitialRef}
@@ -720,40 +671,40 @@ export function AgentsManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={createActiveId}>Account Status</Label>
+              <Label htmlFor={createActiveId}>Status</Label>
               <Select
                 id={createActiveId}
                 value={newIsActive ? 'ACTIVE' : 'SUSPENDED'}
                 onChange={(e) => setNewIsActive(e.target.value === 'ACTIVE')}
               >
-                <option value="ACTIVE">ACTIVE (Can lock &amp; book seats)</option>
-                <option value="SUSPENDED">SUSPENDED (Blocked from booking)</option>
+                <option value="ACTIVE">Active</option>
+                <option value="SUSPENDED">Suspended</option>
               </Select>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => createDialogRef.current?.close()}
             >
               Cancel
             </Button>
             <Button type="submit" size="sm" disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Creating...' : 'Create Agent'}
+              {createMutation.isPending ? 'Adding...' : 'Add Agent'}
             </Button>
           </div>
         </form>
       </dialog>
 
-      {/* Edit B2B Agent Modal */}
+      {/* Edit Agent Modal */}
       <dialog
         ref={editDialogRef}
-        aria-labelledby="edit-agent-dialog-title"
         closedby="any"
-        className="m-auto w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        aria-labelledby="edit-agent-dialog-title"
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
         onClose={() => setEditingAgent(null)}
       >
         <form
@@ -762,21 +713,21 @@ export function AgentsManager({
             updateMutation.mutate();
           }}
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h1 id="edit-agent-dialog-title" className="text-sm font-semibold">
-              Update B2B Agent Configuration
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+            <h1 id="edit-agent-dialog-title" className="text-sm font-semibold tracking-[-0.02em]">
+              Edit Agent
             </h1>
             <button
               type="button"
               onClick={() => editDialogRef.current?.close()}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
               aria-label="Close dialog"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="space-y-3.5 px-5 py-4 text-xs">
+          <div className="space-y-4 px-6 py-5 text-xs">
             <div className="space-y-1.5">
               <Label htmlFor={editNameId}>Agency / Agent Name</Label>
               <Input
@@ -788,7 +739,7 @@ export function AgentsManager({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={editPhoneId}>Contact Phone</Label>
+              <Label htmlFor={editPhoneId}>Phone Number</Label>
               <Input
                 id={editPhoneId}
                 type="tel"
@@ -807,6 +758,7 @@ export function AgentsManager({
                   inputMode="decimal"
                   value={editCreditLimit}
                   onChange={(e) => setEditCreditLimit(e.target.value)}
+                  className="tabular-nums"
                   required
                 />
               </div>
@@ -818,28 +770,29 @@ export function AgentsManager({
                   inputMode="decimal"
                   value={editCommissionPct}
                   onChange={(e) => setEditCommissionPct(e.target.value)}
+                  className="tabular-nums"
                   required
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={editActiveId}>Account Status</Label>
+              <Label htmlFor={editActiveId}>Status</Label>
               <Select
                 id={editActiveId}
                 value={editIsActive ? 'ACTIVE' : 'SUSPENDED'}
                 onChange={(e) => setEditIsActive(e.target.value === 'ACTIVE')}
               >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="SUSPENDED">SUSPENDED</option>
+                <option value="ACTIVE">Active</option>
+                <option value="SUSPENDED">Suspended</option>
               </Select>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => editDialogRef.current?.close()}
             >
@@ -855,9 +808,9 @@ export function AgentsManager({
       {/* Wallet Recharge / Adjustment Modal */}
       <dialog
         ref={walletDialogRef}
-        aria-labelledby="wallet-adjust-dialog-title"
         closedby="any"
-        className="m-auto w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        aria-labelledby="wallet-adjust-dialog-title"
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
         onClose={() => {
           setWalletTarget(null);
           setWalletModalError(null);
@@ -870,14 +823,14 @@ export function AgentsManager({
             walletMutation.mutate();
           }}
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h1 id="wallet-adjust-dialog-title" className="text-sm font-semibold">
-              Wallet Recharge / Settlement Adjustment
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+            <h1 id="wallet-adjust-dialog-title" className="text-sm font-semibold tracking-[-0.02em]">
+              Adjust Wallet Balance
             </h1>
             <button
               type="button"
               onClick={() => walletDialogRef.current?.close()}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
               aria-label="Close dialog"
             >
               <X className="size-4" aria-hidden="true" />
@@ -885,72 +838,59 @@ export function AgentsManager({
           </div>
 
           {walletTarget && (
-            <div className="space-y-3.5 px-5 py-4 text-xs">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">
-                    {walletTarget.fullName}
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500">
-                    {walletTarget.phone}
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2 border-t border-slate-200 pt-2">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                      Current Balance
-                    </p>
-                    <p className="font-mono font-bold text-slate-900">
+            <div className="space-y-4 px-6 py-5 text-xs">
+              <div className="flex items-center justify-between rounded-xl bg-zinc-50 p-3.5">
+                <div>
+                  <p className="font-semibold text-zinc-950">{toDisplayTitle(walletTarget.fullName)}</p>
+                  <p className="text-[11px] text-zinc-500">
+                    Current balance:{' '}
+                    <span className="font-semibold text-zinc-950 tabular-nums">
                       {formatCurrency(walletTarget.walletBalance, currency)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">
-                      Available Credit
-                    </p>
-                    <p className="font-mono font-bold text-emerald-800">
-                      {formatCurrency(walletTarget.availableCredit, currency)}
-                    </p>
-                  </div>
+                    </span>
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-zinc-500">Available</p>
+                  <p className="font-semibold text-emerald-700 tabular-nums">
+                    {formatCurrency(walletTarget.availableCredit, currency)}
+                  </p>
                 </div>
               </div>
 
               <fieldset className="space-y-1.5">
-                <legend className="text-[11px] font-semibold text-slate-700">
-                  Ledger Entry Type
-                </legend>
+                <legend className="text-xs font-medium text-zinc-600">Action</legend>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setWalletType('CREDIT');
-                      setWalletDesc('NEFT / IMPS Wallet Recharge');
+                      setWalletDesc('Bank transfer wallet top-up');
                     }}
                     className={cn(
-                      'flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs font-semibold transition-colors',
+                      'flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors',
                       walletType === 'CREDIT'
                         ? 'border-emerald-700 bg-emerald-700 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                        : 'border-black/[0.08] bg-white text-zinc-700 hover:bg-zinc-50',
                     )}
                   >
                     <ArrowUpCircle className="size-3.5" aria-hidden="true" />
-                    CREDIT (Recharge)
+                    Add Funds
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setWalletType('DEBIT');
-                      setWalletDesc('Manual Settlement Deduction');
+                      setWalletDesc('Manual settlement adjustment');
                     }}
                     className={cn(
-                      'flex h-9 items-center justify-center gap-1.5 rounded-md border text-xs font-semibold transition-colors',
+                      'flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors',
                       walletType === 'DEBIT'
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                        ? 'border-zinc-950 bg-zinc-950 text-white'
+                        : 'border-black/[0.08] bg-white text-zinc-700 hover:bg-zinc-50',
                     )}
                   >
                     <ArrowDownCircle className="size-3.5" aria-hidden="true" />
-                    DEBIT (Settlement)
+                    Deduct Funds
                   </button>
                 </div>
               </fieldset>
@@ -964,13 +904,14 @@ export function AgentsManager({
                   value={walletAmount}
                   onChange={(e) => setWalletAmount(e.target.value)}
                   placeholder="5000.00"
+                  className="tabular-nums"
                   autoFocus
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor={walletRefId}>UTR / Bank Reference Number</Label>
+                <Label htmlFor={walletRefId}>Payment Reference</Label>
                 <Input
                   id={walletRefId}
                   value={walletRef}
@@ -981,12 +922,12 @@ export function AgentsManager({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor={walletDescId}>Ledger Description</Label>
+                <Label htmlFor={walletDescId}>Note</Label>
                 <Input
                   id={walletDescId}
                   value={walletDesc}
                   onChange={(e) => setWalletDesc(e.target.value)}
-                  placeholder="NEFT top-up received in Axis Bank"
+                  placeholder="Bank transfer received"
                   required
                 />
               </div>
@@ -994,31 +935,23 @@ export function AgentsManager({
               {walletPreviewAfter && (
                 <div
                   className={cn(
-                    'rounded-md border px-3 py-2 text-[11px]',
+                    'flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs',
                     walletPreviewAfter.exceedsLimit
-                      ? 'border-red-300 bg-red-50 text-red-900'
-                      : 'border-slate-200 bg-slate-50 text-slate-700',
+                      ? 'bg-red-50 text-red-900'
+                      : 'bg-zinc-50 text-zinc-700',
                   )}
                 >
-                  <div className="flex items-center justify-between">
-                    <span>Projected Balance After:</span>
-                    <span className="font-mono font-bold">
-                      {formatCurrency(walletPreviewAfter.balanceAfter, currency)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-center justify-between">
-                    <span>Projected Available Credit:</span>
-                    <span className="font-mono font-semibold">
-                      {formatCurrency(walletPreviewAfter.availableAfter, currency)}
-                    </span>
-                  </div>
+                  <span>New Balance</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatCurrency(walletPreviewAfter.balanceAfter, currency)}
+                  </span>
                 </div>
               )}
 
               {walletModalError && (
                 <p
                   role="alert"
-                  className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                  className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700"
                 >
                   {walletModalError}
                 </p>
@@ -1026,10 +959,10 @@ export function AgentsManager({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => walletDialogRef.current?.close()}
             >
@@ -1041,8 +974,10 @@ export function AgentsManager({
               disabled={walletMutation.isPending}
             >
               {walletMutation.isPending
-                ? 'Posting Ledger...'
-                : `Post ${walletType} Entry`}
+                ? 'Saving...'
+                : walletType === 'CREDIT'
+                  ? 'Add Funds'
+                  : 'Deduct Funds'}
             </Button>
           </div>
         </form>

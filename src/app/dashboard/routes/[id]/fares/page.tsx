@@ -29,10 +29,10 @@ async function FareMatrixContent({
   const parsedId = uuidSchema.safeParse(id);
   if (!parsedId.success) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
         <CardHeader>
-          <CardTitle>Invalid Route Identifier</CardTitle>
-          <CardDescription>The requested route ID is not a valid UUID.</CardDescription>
+          <CardTitle>Route Not Found</CardTitle>
+          <CardDescription>This route link is invalid or no longer available.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button asChild variant="outline" size="sm">
@@ -63,12 +63,12 @@ async function FareMatrixContent({
 
   if (routeNotFound || !matrix) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
         <CardHeader>
           <CardTitle>Route Not Found</CardTitle>
           <CardDescription>
-            This route does not exist under active operator{' '}
-            <strong>{session.operator.name}</strong> (or belongs to another tenant).
+            This route is not available under{' '}
+            <strong>{session.operator.name}</strong>.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -98,10 +98,9 @@ export default function RouteFareMatrixPage({
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-10 w-80 animate-pulse rounded bg-slate-200" />
-          <div className="h-32 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-96 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="h-9 w-72 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="h-96 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

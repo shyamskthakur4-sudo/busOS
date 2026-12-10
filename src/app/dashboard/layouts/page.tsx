@@ -29,14 +29,12 @@ export default function CoachLayoutsPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-10 w-72 animate-pulse rounded bg-slate-200" />
-          <div className="h-14 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_280px]">
-            <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
-            <div className="h-[520px] animate-pulse rounded-lg border border-slate-200 bg-white" />
-            <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="h-9 w-56 animate-pulse rounded-lg bg-zinc-200/70" />
+            <div className="h-9 w-32 animate-pulse rounded-lg bg-zinc-200/70" />
           </div>
+          <div className="h-96 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

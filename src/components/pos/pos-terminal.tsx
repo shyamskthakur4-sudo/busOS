@@ -4,16 +4,12 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Clock,
-  Copy,
-  CreditCard,
-  Keyboard,
+  HelpCircle,
   RefreshCw,
   ShieldAlert,
-  Ticket,
-  Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
 import {
@@ -28,13 +24,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -48,6 +37,15 @@ import type {
 import { formatOffsetMinutes } from '@/lib/fares/pairs';
 import type { BookingDetailRecord } from '@/lib/services/bookings';
 import type { TripPosDetail } from '@/lib/services/trips';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  formatRouteDisplay,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
 import { cn, formatCurrency } from '@/lib/utils';
 import { CoachSeatMap, formatCountdown } from './coach-seat-map';
 import { TicketReceiptDialog } from './ticket-receipt-dialog';
@@ -108,7 +106,7 @@ export function PosTerminal({
     () => new Set(),
   );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -135,9 +133,11 @@ export function PosTerminal({
   >({});
   const firstPassengerNameRef = useRef<HTMLInputElement | null>(null);
   const lastExpiredInvalidateAtRef = useRef<number>(0);
+  const shortcutsWrapperRef = useRef<HTMLDivElement>(null);
 
   const fromSelectId = useId();
   const toSelectId = useId();
+  const shortcutsPopoverId = useId();
 
   const fromStop = useMemo(
     () => stops.find((s) => s.stopIndex === fromStopIndex) ?? stops[0],
@@ -215,9 +215,8 @@ export function PosTerminal({
         error?: string;
       };
       if (!res.ok || !data.availability) {
-        throw new Error(data.error ?? 'Failed to load live seat availability');
+        throw new Error(data.error ?? 'Failed to load seat availability');
       }
-      setLastSyncedAt(new Date().toLocaleTimeString('en-IN'));
       return data.availability;
     },
     initialData:
@@ -241,7 +240,6 @@ export function PosTerminal({
     [availability],
   );
 
-  // Sync live seat availability and clear transient banners across Next.js Activity transitions
   useLayoutEffect(() => {
     if (activeFareRow) {
       void queryClient.invalidateQueries({
@@ -250,8 +248,30 @@ export function PosTerminal({
     }
     return () => {
       setFeedback(null);
+      setShortcutsOpen(false);
     };
   }, [queryClient, trip.id, activeFareRow]);
+
+  useEffect(() => {
+    if (!shortcutsOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        shortcutsWrapperRef.current &&
+        !shortcutsWrapperRef.current.contains(e.target as Node)
+      ) {
+        setShortcutsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShortcutsOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [shortcutsOpen]);
 
   // 1-second live lock countdown ticker + auto-refresh upon expiry
   useEffect(() => {
@@ -277,9 +297,14 @@ export function PosTerminal({
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [hasAnyActiveLocks, availability, availabilityQuery.isFetching, queryClient, trip.id]);
+  }, [
+    hasAnyActiveLocks,
+    availability,
+    availabilityQuery.isFetching,
+    queryClient,
+    trip.id,
+  ]);
 
-  // Keep passenger drafts synchronized with current clerk's active locks
   useEffect(() => {
     const defaultBoarding = boardingOptions[0]?.name ?? '';
     const defaultDropping = droppingOptions[0]?.name ?? '';
@@ -340,7 +365,7 @@ export function PosTerminal({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        throw new Error(data.error ?? `Unable to lock seat ${seat.seatCode}`);
+        throw new Error(data.error ?? `Unable to select seat ${seat.seatCode}`);
       }
       return seat.seatCode;
     },
@@ -348,19 +373,18 @@ export function PosTerminal({
       setPendingSeatCodes((prev) => new Set(prev).add(seat.seatCode));
       setFeedback(null);
     },
-    onSuccess: async (seatCode) => {
+    onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ['trip-availability', trip.id, fromStopIndex, toStopIndex],
       });
       if (myLockedSeats.length === 0) {
         setTimeout(() => firstPassengerNameRef.current?.focus(), 60);
       }
-      void seatCode;
     },
     onError: (err) => {
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to lock seat',
+        message: err instanceof Error ? err.message : 'Unable to select seat',
       });
       void queryClient.invalidateQueries({
         queryKey: ['trip-availability', trip.id, fromStopIndex, toStopIndex],
@@ -388,7 +412,7 @@ export function PosTerminal({
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        throw new Error(data.error ?? 'Unable to release seat lock');
+        throw new Error(data.error ?? 'Unable to deselect seat');
       }
       return seatCodes;
     },
@@ -408,7 +432,7 @@ export function PosTerminal({
     onError: (err) => {
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to release seat lock',
+        message: err instanceof Error ? err.message : 'Failed to release seat',
       });
     },
     onSettled: (_data, _err, seatCodes) => {
@@ -462,7 +486,7 @@ export function PosTerminal({
       preLockHintsRef.current = {};
       setFeedback({
         type: 'success',
-        message: `Booking confirmed! PNR ${bookingDetail.pnr} (${bookingDetail.passengers.length} seat${bookingDetail.passengers.length > 1 ? 's' : ''}).`,
+        message: `Ticket confirmed · PNR ${bookingDetail.pnr}`,
       });
       setReceiptBooking(bookingDetail);
       setReceiptOpen(true);
@@ -485,7 +509,6 @@ export function PosTerminal({
     },
   });
 
-  // Ladies-only & gender quota client validation per locked seat
   const seatValidationErrors = useMemo(() => {
     const errors: Record<string, string> = {};
     for (const seat of myLockedSeats) {
@@ -501,11 +524,11 @@ export function PosTerminal({
       if (requiresFemale && draft.gender !== 'FEMALE') {
         errors[seat.seatCode] =
           draft.restrictionReason ??
-          `Seat ${seat.seatCode} is restricted to FEMALE passengers only (Ladies Seat Adjacency).`;
+          `Seat ${seat.seatCode} is reserved for female passengers.`;
       } else if (requiresMale && draft.gender !== 'MALE') {
         errors[seat.seatCode] =
           draft.restrictionReason ??
-          `Seat ${seat.seatCode} is restricted to MALE passengers only.`;
+          `Seat ${seat.seatCode} is reserved for male passengers.`;
       }
     }
     return errors;
@@ -532,7 +555,7 @@ export function PosTerminal({
       if (trip.status !== 'SCHEDULED') {
         setFeedback({
           type: 'error',
-          message: `Trip is ${trip.status}; new locks and bookings are closed.`,
+          message: `Trip is ${trip.status.toLowerCase()}; new bookings are closed.`,
         });
         return;
       }
@@ -632,7 +655,7 @@ export function PosTerminal({
       if (myLockedSeats.length === 0) {
         setFeedback({
           type: 'error',
-          message: 'Select at least one seat on the seat map before confirming.',
+          message: 'Select at least one seat before confirming.',
         });
         return;
       }
@@ -674,7 +697,7 @@ export function PosTerminal({
     [myLockedSeats, passengerDrafts, seatValidationErrors, confirmMutation],
   );
 
-  // Keyboard shortcuts for high-speed counter clerks
+  // Keyboard shortcuts for counter staff
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -711,59 +734,103 @@ export function PosTerminal({
     trip.decks,
   ]);
 
-  const selectedCount = myLockedSeats.length;
-  const otherLockedCount = Math.max(
-    0,
-    (availability?.summary.lockedCount ?? 0) - selectedCount,
-  );
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4">
-      {/* Top POS Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button asChild variant="outline" size="sm">
+    <div className="mx-auto max-w-[1440px] space-y-6">
+      {/* Clean Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Button asChild variant="ghost" size="sm" className="h-8 px-2.5 text-zinc-600">
             <Link href="/dashboard/trips">
-              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              <ArrowLeft className="size-4" aria-hidden="true" />
               Trips
             </Link>
           </Button>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-slate-900">
-                Counter POS · {trip.routeName}
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+                {formatRouteDisplay(
+                  trip.routeName,
+                  stops[0]?.cityName,
+                  stops[stops.length - 1]?.cityName,
+                )}
               </h1>
-              <Badge
-                variant={trip.status === 'SCHEDULED' ? 'available' : 'destructive'}
-              >
-                {trip.status}
-              </Badge>
-              {availability?.isWeekend && (
-                <Badge variant="locked">
-                  Weekend {availability.weekendMultiplier}×
+              {trip.status !== 'SCHEDULED' && (
+                <Badge dot variant="destructive">
+                  {trip.status === 'DEPARTED'
+                    ? 'Departed'
+                    : trip.status === 'COMPLETED'
+                      ? 'Completed'
+                      : 'Cancelled'}
                 </Badge>
               )}
             </div>
-            <p className="text-[11px] text-slate-500">
-              Date <span className="font-mono font-semibold text-slate-800">{trip.travelDate}</span> · Bus{' '}
-              <span className="font-mono font-semibold text-slate-800">{trip.busNumber}</span> · Driver{' '}
-              {trip.driverName} · Clerk{' '}
-              <span className="font-medium text-slate-700">{actingUserName}</span>
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+              <span className="font-medium text-zinc-600 tabular-nums">
+                {formatDisplayDate(trip.travelDate)}
+              </span>
+              <span className="text-zinc-300" aria-hidden="true">
+                ·
+              </span>
+              <span className={IDENTIFIER_TAG_CLASS}>
+                {formatBusPlate(trip.busNumber)}
+              </span>
+              <span className="text-zinc-300" aria-hidden="true">
+                ·
+              </span>
+              <span>{toDisplayTitle(trip.driverName)}</span>
+              <span className="text-zinc-300" aria-hidden="true">
+                ·
+              </span>
+              <span>Counter ({toDisplayTitle(actingUserName)})</span>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="hidden items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-slate-600 md:inline-flex">
-            <Keyboard className="size-3" aria-hidden="true" />
-            <span>Alt+1/2 Deck · Alt+R Sync · Ctrl+Enter Confirm</span>
-          </span>
-          <Badge variant="outline" className="font-mono">
-            10s Live Sync{lastSyncedAt ? ` · ${lastSyncedAt}` : ''}
-          </Badge>
+        <div className="flex items-center gap-1.5">
+          {/* Tiny ? icon hiding keyboard shortcut hints */}
+          <div ref={shortcutsWrapperRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen((prev) => !prev)}
+              aria-expanded={shortcutsOpen}
+              aria-controls={shortcutsPopoverId}
+              aria-label="Keyboard shortcuts"
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+            >
+              <HelpCircle className="size-4" aria-hidden="true" />
+            </button>
+            {shortcutsOpen && (
+              <div
+                id={shortcutsPopoverId}
+                role="tooltip"
+                className="absolute right-0 top-10 z-40 w-64 rounded-xl border border-black/[0.08] bg-white p-3.5 text-xs shadow-lg"
+              >
+                <p className="mb-2 font-semibold text-zinc-950">Keyboard Shortcuts</p>
+                <dl className="space-y-1.5 text-[11px] text-zinc-600">
+                  <div className="flex items-center justify-between">
+                    <dt>Lower / Upper deck</dt>
+                    <dd className={IDENTIFIER_TAG_CLASS}>Alt+1 / Alt+2</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt>Both decks</dt>
+                    <dd className={IDENTIFIER_TAG_CLASS}>Alt+0</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt>Refresh seat map</dt>
+                    <dd className={IDENTIFIER_TAG_CLASS}>Alt+R</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt>Confirm booking</dt>
+                    <dd className={IDENTIFIER_TAG_CLASS}>Ctrl+Enter</dd>
+                  </div>
+                </dl>
+              </div>
+            )}
+          </div>
+
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={() => void availabilityQuery.refetch()}
             disabled={!activeFareRow || availabilityQuery.isFetching}
@@ -775,153 +842,34 @@ export function PosTerminal({
               )}
               aria-hidden="true"
             />
-            Sync
+            Refresh
           </Button>
         </div>
       </div>
-
-      {/* Segment Selector Bar */}
-      <Card className="border-slate-200 bg-white">
-        <CardContent className="p-4">
-          <div className="grid gap-3 md:grid-cols-12 md:items-end">
-            <div className="space-y-1 md:col-span-4">
-              <Label htmlFor={fromSelectId}>From Stop (Boarding)</Label>
-              <Select
-                id={fromSelectId}
-                value={fromStopIndex}
-                onChange={(e) => handleFromStopChange(Number(e.target.value))}
-              >
-                {stops.slice(0, -1).map((stop) => (
-                  <option key={stop.id} value={stop.stopIndex}>
-                    #{stop.stopIndex} {stop.cityName} (
-                    {formatOffsetMinutes(stop.departureOffsetMins)})
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="space-y-1 md:col-span-4">
-              <Label htmlFor={toSelectId}>To Stop (Dropping)</Label>
-              <Select
-                id={toSelectId}
-                value={toStopIndex}
-                onChange={(e) => handleToStopChange(Number(e.target.value))}
-              >
-                {stops
-                  .filter((s) => s.stopIndex > fromStopIndex)
-                  .map((stop) => (
-                    <option key={stop.id} value={stop.stopIndex}>
-                      #{stop.stopIndex} {stop.cityName} (
-                      {formatOffsetMinutes(stop.arrivalOffsetMins)})
-                    </option>
-                  ))}
-              </Select>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-4">
-              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Segment Fare (Excl. {availability?.gstRatePct ?? 5}% GST)
-                </p>
-                {activeFareRow ? (
-                  <p className="font-mono font-semibold text-slate-900">
-                    Seater {formatCurrency(
-                      Number(activeFareRow.seaterFare) *
-                        (availability?.isWeekend
-                          ? Number(activeFareRow.weekendMultiplier)
-                          : 1),
-                      currency,
-                    )}{' '}
-                    · Sleeper {formatCurrency(
-                      Number(activeFareRow.sleeperFare) *
-                        (availability?.isWeekend
-                          ? Number(activeFareRow.weekendMultiplier)
-                          : 1),
-                      currency,
-                    )}
-                  </p>
-                ) : (
-                  <p className="font-medium text-red-700">Fare missing</p>
-                )}
-              </div>
-
-              {trip.decks === 2 && (
-                <div
-                  role="group"
-                  aria-label="Deck view filter"
-                  className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs"
-                >
-                  {(['ALL', 'LOWER', 'UPPER'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setDeckFilter(mode)}
-                      className={cn(
-                        'rounded px-2.5 py-1 text-[11px] font-semibold transition-colors',
-                        deckFilter === mode
-                          ? 'bg-slate-900 text-white'
-                          : 'text-slate-600 hover:text-slate-900',
-                      )}
-                    >
-                      {mode === 'ALL' ? 'Both' : mode === 'LOWER' ? 'Lower' : 'Upper'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Seat Status Legend */}
-          {availability && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-[11px]">
-              <Badge variant="available">
-                Available ({availability.summary.availableCount})
-              </Badge>
-              <Badge variant="default">
-                Selected by You ({selectedCount})
-              </Badge>
-              <Badge variant="booked">
-                Booked ({availability.summary.bookedCount})
-              </Badge>
-              <Badge variant="locked">
-                Locked by Others ({otherLockedCount})
-              </Badge>
-              <Badge variant="femaleOnly">
-                Ladies Only ({availability.summary.femaleOnlyCount})
-              </Badge>
-              {availability.summary.maleOnlyCount > 0 && (
-                <Badge variant="maleOnly">
-                  Male Only ({availability.summary.maleOnlyCount})
-                </Badge>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
 
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           className={cn(
-            'flex items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs',
+            'flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'success'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950',
+              ? 'bg-emerald-50 text-emerald-900'
+              : 'bg-red-50 text-red-900',
           )}
         >
-          <div className="flex items-center gap-2 font-medium">
+          <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
             ) : (
-              <AlertCircle className="size-4 shrink-0 text-red-700" aria-hidden="true" />
+              <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="rounded p-0.5 hover:bg-black/5"
+            className="cursor-pointer rounded p-1 hover:bg-black/5"
             aria-label="Dismiss notification"
           >
             <X className="size-3.5" aria-hidden="true" />
@@ -932,24 +880,135 @@ export function PosTerminal({
       {(!activeFareRow || availabilityQuery.isError) && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 px-4 py-3 text-xs text-red-900"
         >
           <span>
             {availabilityQuery.isError && availabilityQuery.error instanceof Error
               ? availabilityQuery.error.message
-              : `No fare configured on route ${trip.routeName} for segment ${fromStopIndex} -> ${toStopIndex}.`}
+              : 'Fares have not been set for this route segment yet.'}
           </span>
-          <Button asChild size="sm" variant="outline">
+          <Button asChild size="sm" variant="ghost" className="text-red-900 hover:bg-red-100">
             <Link href={`/dashboard/routes/${trip.routeId}/fares`}>
-              Configure Segment Fares →
+              Set Segment Fares →
             </Link>
           </Button>
         </div>
       )}
 
-      {/* Main Split: Interactive Seat Map (Left) + Booking Drawer (Right) */}
-      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-        <div className="lg:col-span-7 xl:col-span-8">
+      {/* Clean 2-Column Split: Left 65% Seat Map + Right 35% Summary/Form */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,13fr)_minmax(0,7fr)] lg:items-start">
+        {/* Left (65%): Compact Top Bar + Simple 4-Item Legend + Seat Map */}
+        <section className={cn(SURFACE_CARD_CLASS, 'p-6')}>
+          {/* Compact Top Bar: From -> To + Deck Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 pb-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-2">
+                <label htmlFor={fromSelectId} className="visually-hidden">
+                  From stop
+                </label>
+                <Select
+                  id={fromSelectId}
+                  value={fromStopIndex}
+                  onChange={(e) => handleFromStopChange(Number(e.target.value))}
+                  className="h-9 w-44 text-xs font-medium"
+                >
+                  {stops.slice(0, -1).map((stop) => (
+                    <option key={stop.id} value={stop.stopIndex}>
+                      {toDisplayTitle(stop.cityName)} ({formatOffsetMinutes(stop.departureOffsetMins)})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <ArrowRight className="size-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+
+              <div className="flex items-center gap-2">
+                <label htmlFor={toSelectId} className="visually-hidden">
+                  To stop
+                </label>
+                <Select
+                  id={toSelectId}
+                  value={toStopIndex}
+                  onChange={(e) => handleToStopChange(Number(e.target.value))}
+                  className="h-9 w-44 text-xs font-medium"
+                >
+                  {stops
+                    .filter((s) => s.stopIndex > fromStopIndex)
+                    .map((stop) => (
+                      <option key={stop.id} value={stop.stopIndex}>
+                        {toDisplayTitle(stop.cityName)} ({formatOffsetMinutes(stop.arrivalOffsetMins)})
+                      </option>
+                    ))}
+                </Select>
+              </div>
+            </div>
+
+            {trip.decks === 2 && (
+              <div
+                role="group"
+                aria-label="Deck view"
+                className="inline-flex rounded-lg bg-zinc-100/90 p-1 text-xs"
+              >
+                {(['ALL', 'LOWER', 'UPPER'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setDeckFilter(mode)}
+                    className={cn(
+                      'h-7 cursor-pointer rounded-md px-3 text-xs font-medium transition-all',
+                      deckFilter === mode
+                        ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-zinc-600 hover:text-zinc-950',
+                    )}
+                  >
+                    {mode === 'ALL' ? 'Both' : mode === 'LOWER' ? 'Lower' : 'Upper'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Simple 4-Item Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4 text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center gap-5">
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded border border-emerald-300 bg-white" />
+                Available
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded bg-zinc-950" />
+                Selected
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded bg-zinc-200" />
+                Booked
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded border border-rose-200 bg-rose-50" />
+                Ladies Only
+              </span>
+            </div>
+
+            {activeFareRow && (
+              <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
+                Base: Seater {formatCurrency(
+                  Number(activeFareRow.seaterFare) *
+                    (availability?.isWeekend
+                      ? Number(activeFareRow.weekendMultiplier)
+                      : 1),
+                  currency,
+                )}{' '}
+                · Sleeper {formatCurrency(
+                  Number(activeFareRow.sleeperFare) *
+                    (availability?.isWeekend
+                      ? Number(activeFareRow.weekendMultiplier)
+                      : 1),
+                  currency,
+                )}
+              </span>
+            )}
+          </div>
+
           {availability ? (
             <CoachSeatMap
               grid={trip.grid}
@@ -963,385 +1022,373 @@ export function PosTerminal({
               onSeatClick={handleSeatClick}
             />
           ) : (
-            <Card className="border-slate-200 bg-white">
-              <CardContent className="p-10 text-center text-xs text-slate-500">
-                {availabilityQuery.isFetching
-                  ? 'Loading live deck availability...'
-                  : 'Select a valid segment with configured fares to display seat inventory.'}
-              </CardContent>
-            </Card>
+            <div className="py-16 text-center text-xs text-zinc-400">
+              {availabilityQuery.isFetching
+                ? 'Loading seat map...'
+                : 'Select a segment with configured fares to view seats.'}
+            </div>
           )}
-        </div>
+        </section>
 
-        {/* Right Booking Drawer / Panel */}
-        <aside className="lg:col-span-5 xl:col-span-4 lg:sticky lg:top-18">
-          <Card className="border-slate-200 bg-white shadow-xs">
-            <CardHeader className="border-b border-slate-100 pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <Ticket className="size-4 text-slate-900" aria-hidden="true" />
-                    Counter Booking ({myLockedSeats.length})
-                  </CardTitle>
-                  <CardDescription>
-                    5-minute exclusive hold per selected seat
-                  </CardDescription>
-                </div>
-                {myLockedSeats.length > 0 && (
-                  <Button
+        {/* Right (35%): Clean Summary & Expand-on-Select Form */}
+        <aside className={cn(SURFACE_CARD_CLASS, 'p-6 lg:sticky lg:top-20')}>
+          <div className="flex items-center justify-between gap-2 pb-4">
+            <div>
+              <h2 className="text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+                {myLockedSeats.length > 0
+                  ? `Selected Seats (${myLockedSeats.length})`
+                  : 'Booking Summary'}
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                {formatCityPair(fromStop?.cityName, toStop?.cityName)}
+              </p>
+            </div>
+            {myLockedSeats.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-zinc-500 hover:text-red-600"
+                onClick={() =>
+                  releaseMutation.mutate(myLockedSeats.map((s) => s.seatCode))
+                }
+                disabled={releaseMutation.isPending}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+
+          {myLockedSeats.length === 0 ? (
+            <div className="border-t border-zinc-100 pt-6 pb-2 text-center">
+              <p className="text-xs font-medium text-zinc-700">No seats selected</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                Click any open seat on the map to enter passenger details.
+              </p>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleConfirmSubmit}
+              className="space-y-5 border-t border-zinc-100 pt-5"
+            >
+              {myLockedSeats.length > 1 && (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-500">Multiple passengers</span>
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-red-700 hover:bg-red-50 hover:text-red-900"
-                    onClick={() =>
-                      releaseMutation.mutate(myLockedSeats.map((s) => s.seatCode))
-                    }
-                    disabled={releaseMutation.isPending}
+                    onClick={copyFirstPassengerContactAndPoints}
+                    className="cursor-pointer font-medium text-zinc-700 underline underline-offset-2 hover:text-zinc-950"
                   >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
-                    Clear All
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-
-            <CardContent className="p-4">
-              {myLockedSeats.length === 0 ? (
-                <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">
-                  <p className="font-medium text-slate-800">No seats locked yet</p>
-                  <p className="mt-1">
-                    Click any available seat on the coach map to acquire an instant
-                    5-minute transactional lock.
-                  </p>
+                    Copy phone &amp; stops to all
+                  </button>
                 </div>
-              ) : (
-                <form onSubmit={handleConfirmSubmit} className="space-y-4">
-                  {myLockedSeats.length > 1 && (
-                    <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
-                      <span className="text-slate-600">Booking multiple seats?</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-6 px-2 text-[11px]"
-                        onClick={copyFirstPassengerContactAndPoints}
-                      >
-                        <Copy className="size-3" aria-hidden="true" />
-                        Copy Phone &amp; Points
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
-                    {myLockedSeats.map((seat, idx) => {
-                      const draft = passengerDrafts[seat.seatCode];
-                      if (!draft) return null;
-
-                      const genderError = seatValidationErrors[seat.seatCode];
-                      const countdown = formatCountdown(seat.lockExpiresAt, nowMs);
-                      const isFemaleRestricted =
-                        draft.lockedFromStatus === 'FEMALE_ONLY' ||
-                        staticCellByCode.get(seat.seatCode)?.gender_quota ===
-                          'FEMALE_ONLY';
-
-                      return (
-                        <fieldset
-                          key={seat.seatCode}
-                          className={cn(
-                            'space-y-2.5 rounded-md border p-3',
-                            genderError
-                              ? 'border-red-400 bg-red-50/40'
-                              : isFemaleRestricted
-                                ? 'border-rose-300 bg-rose-50/30'
-                                : 'border-slate-200 bg-slate-50/50',
-                          )}
-                        >
-                          <legend className="flex w-full items-center justify-between px-1 text-xs font-semibold text-slate-900">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-white">
-                                {seat.seatCode}
-                              </span>
-                              <span>{seat.type}</span>
-                              {isFemaleRestricted && (
-                                <Badge variant="femaleOnly" className="text-[10px]">
-                                  Ladies Only
-                                </Badge>
-                              )}
-                            </span>
-                            <span className="inline-flex items-center gap-2 font-mono text-[11px] text-amber-800">
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="size-3" aria-hidden="true" />
-                                {countdown}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  releaseMutation.mutate([seat.seatCode])
-                                }
-                                className="rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-900"
-                                aria-label={`Release lock on seat ${seat.seatCode}`}
-                              >
-                                <X className="size-3.5" aria-hidden="true" />
-                              </button>
-                            </span>
-                          </legend>
-
-                          <div className="grid grid-cols-3 gap-2">
-                            <div className="col-span-2 space-y-1">
-                              <Label
-                                htmlFor={`pax-name-${seat.seatCode}`}
-                                className="text-[11px]"
-                              >
-                                Full Name
-                              </Label>
-                              <Input
-                                ref={idx === 0 ? firstPassengerNameRef : undefined}
-                                id={`pax-name-${seat.seatCode}`}
-                                autoComplete="name"
-                                value={draft.name}
-                                onChange={(e) =>
-                                  updatePassengerDraft(seat.seatCode, {
-                                    name: e.target.value,
-                                  })
-                                }
-                                placeholder="Passenger full name"
-                                required
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`pax-age-${seat.seatCode}`}
-                                className="text-[11px]"
-                              >
-                                Age
-                              </Label>
-                              <Input
-                                id={`pax-age-${seat.seatCode}`}
-                                type="text"
-                                inputMode="numeric"
-                                pattern="\d{1,3}"
-                                value={draft.age}
-                                onChange={(e) =>
-                                  updatePassengerDraft(seat.seatCode, {
-                                    age: e.target.value.replace(/\D/g, '').slice(0, 3),
-                                  })
-                                }
-                                placeholder="28"
-                                required
-                              />
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="space-y-1">
-                              <span className="block text-[11px] font-medium text-slate-700">
-                                Gender
-                              </span>
-                              <div
-                                className="grid grid-cols-3 gap-1"
-                                role="radiogroup"
-                                aria-label={`Gender for seat ${seat.seatCode}`}
-                              >
-                                {(['MALE', 'FEMALE', 'OTHER'] as const).map((g) => {
-                                  const radioId = `pax-gender-${seat.seatCode}-${g}`;
-                                  const selected = draft.gender === g;
-                                  return (
-                                    <label
-                                      key={g}
-                                      htmlFor={radioId}
-                                      className={cn(
-                                        'flex h-8 cursor-pointer items-center justify-center rounded border text-[11px] font-semibold transition-colors',
-                                        selected
-                                          ? g === 'FEMALE'
-                                            ? 'border-rose-700 bg-rose-700 text-white'
-                                            : 'border-slate-900 bg-slate-900 text-white'
-                                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100',
-                                      )}
-                                    >
-                                      <input
-                                        id={radioId}
-                                        type="radio"
-                                        name={`gender-${seat.seatCode}`}
-                                        value={g}
-                                        checked={selected}
-                                        onChange={() =>
-                                          updatePassengerDraft(seat.seatCode, {
-                                            gender: g,
-                                          })
-                                        }
-                                        className="visually-hidden"
-                                      />
-                                      {g === 'MALE' ? 'M' : g === 'FEMALE' ? 'F' : 'O'}
-                                    </label>
-                                  );
-                                })}
-                              </div>
-                            </div>
-
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`pax-phone-${seat.seatCode}`}
-                                className="text-[11px]"
-                              >
-                                Phone (WhatsApp)
-                              </Label>
-                              <Input
-                                id={`pax-phone-${seat.seatCode}`}
-                                type="tel"
-                                inputMode="tel"
-                                autoComplete="tel"
-                                value={draft.phone}
-                                onChange={(e) =>
-                                  updatePassengerDraft(seat.seatCode, {
-                                    phone: e.target.value,
-                                  })
-                                }
-                                placeholder="9880011223"
-                                required
-                              />
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`pax-bp-${seat.seatCode}`}
-                                className="text-[11px]"
-                              >
-                                Boarding Point
-                              </Label>
-                              <Select
-                                id={`pax-bp-${seat.seatCode}`}
-                                value={draft.boardingPoint}
-                                onChange={(e) =>
-                                  updatePassengerDraft(seat.seatCode, {
-                                    boardingPoint: e.target.value,
-                                  })
-                                }
-                              >
-                                {boardingOptions.map((bp) => (
-                                  <option key={bp.name} value={bp.name}>
-                                    {bp.name} ({formatOffsetMinutes(bp.offset_mins)})
-                                  </option>
-                                ))}
-                              </Select>
-                            </div>
-                            <div className="space-y-1">
-                              <Label
-                                htmlFor={`pax-dp-${seat.seatCode}`}
-                                className="text-[11px]"
-                              >
-                                Dropping Point
-                              </Label>
-                              <Select
-                                id={`pax-dp-${seat.seatCode}`}
-                                value={draft.droppingPoint}
-                                onChange={(e) =>
-                                  updatePassengerDraft(seat.seatCode, {
-                                    droppingPoint: e.target.value,
-                                  })
-                                }
-                              >
-                                {droppingOptions.map((dp) => (
-                                  <option key={dp.name} value={dp.name}>
-                                    {dp.name} ({formatOffsetMinutes(dp.offset_mins)})
-                                  </option>
-                                ))}
-                              </Select>
-                            </div>
-                          </div>
-
-                          {genderError && (
-                            <p
-                              role="alert"
-                              className="flex items-start gap-1.5 rounded border border-red-300 bg-red-100/80 px-2.5 py-1.5 text-[11px] font-medium text-red-900"
-                            >
-                              <ShieldAlert
-                                className="mt-0.5 size-3.5 shrink-0 text-red-700"
-                                aria-hidden="true"
-                              />
-                              <span>{genderError}</span>
-                            </p>
-                          )}
-                        </fieldset>
-                      );
-                    })}
-                  </div>
-
-                  {/* Payment Mode */}
-                  <fieldset className="space-y-1.5">
-                    <legend className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
-                      <CreditCard className="size-3.5 text-slate-500" aria-hidden="true" />
-                      Counter Payment Mode
-                    </legend>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {COUNTER_PAYMENT_MODES.map((mode) => {
-                        const modeId = `pay-mode-${mode.value}`;
-                        const active = paymentMode === mode.value;
-                        return (
-                          <label
-                            key={mode.value}
-                            htmlFor={modeId}
-                            className={cn(
-                              'flex h-8 cursor-pointer items-center justify-center rounded border text-xs font-semibold transition-colors',
-                              active
-                                ? 'border-slate-900 bg-slate-900 text-white'
-                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-                            )}
-                          >
-                            <input
-                              id={modeId}
-                              type="radio"
-                              name="paymentMode"
-                              value={mode.value}
-                              checked={active}
-                              onChange={() => setPaymentMode(mode.value)}
-                              className="visually-hidden"
-                            />
-                            {mode.label}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
-
-                  {/* Live Fare Breakdown */}
-                  <div className="space-y-1.5 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs">
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>Base Fare ({myLockedSeats.length} seat{myLockedSeats.length > 1 ? 's' : ''})</span>
-                      <span className="font-mono">
-                        {formatCurrency(fareSummary.baseFare, currency)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-slate-600">
-                      <span>GST ({availability?.gstRatePct ?? 5}%)</span>
-                      <span className="font-mono">
-                        {formatCurrency(fareSummary.gstAmount, currency)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900">
-                      <span>Total Payable</span>
-                      <span className="font-mono">
-                        {formatCurrency(fareSummary.totalFare, currency)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <Button
-                    type="submit"
-                    size="lg"
-                    className="w-full"
-                    disabled={confirmMutation.isPending || trip.status !== 'SCHEDULED'}
-                  >
-                    <UserCheck className="size-4" aria-hidden="true" />
-                    {confirmMutation.isPending
-                      ? 'Confirming PNR & Ledger...'
-                      : `Confirm Booking · ${formatCurrency(fareSummary.totalFare, currency)}`}
-                  </Button>
-                </form>
               )}
-            </CardContent>
-          </Card>
+
+              <div className="max-h-[400px] divide-y divide-zinc-100 overflow-y-auto pr-1">
+                {myLockedSeats.map((seat, idx) => {
+                  const draft = passengerDrafts[seat.seatCode];
+                  if (!draft) return null;
+
+                  const genderError = seatValidationErrors[seat.seatCode];
+                  const countdown = formatCountdown(seat.lockExpiresAt, nowMs);
+                  const isFemaleRestricted =
+                    draft.lockedFromStatus === 'FEMALE_ONLY' ||
+                    staticCellByCode.get(seat.seatCode)?.gender_quota ===
+                      'FEMALE_ONLY';
+
+                  return (
+                    <fieldset
+                      key={seat.seatCode}
+                      className={cn('space-y-3 py-4 first:pt-0 last:pb-0')}
+                    >
+                      <legend className="flex w-full items-center justify-between text-xs font-semibold text-zinc-950">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="text-sm font-semibold text-zinc-950 tabular-nums">
+                            Seat {seat.seatCode}
+                          </span>
+                          <span className="font-normal text-zinc-400">
+                            {seat.type === 'SLEEPER' ? 'Sleeper' : 'Seater'}
+                          </span>
+                          {isFemaleRestricted && (
+                            <Badge variant="femaleOnly">Ladies Only</Badge>
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-2 text-[11px] font-medium text-amber-700 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="size-3" aria-hidden="true" />
+                            {countdown}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              releaseMutation.mutate([seat.seatCode])
+                            }
+                            className="cursor-pointer rounded p-0.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
+                            aria-label={`Deselect seat ${seat.seatCode}`}
+                          >
+                            <X className="size-3.5" aria-hidden="true" />
+                          </button>
+                        </span>
+                      </legend>
+
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="col-span-2 space-y-1">
+                          <Label
+                            htmlFor={`pax-name-${seat.seatCode}`}
+                            className="text-[11px] text-zinc-600"
+                          >
+                            Full Name
+                          </Label>
+                          <Input
+                            ref={idx === 0 ? firstPassengerNameRef : undefined}
+                            id={`pax-name-${seat.seatCode}`}
+                            autoComplete="name"
+                            value={draft.name}
+                            onChange={(e) =>
+                              updatePassengerDraft(seat.seatCode, {
+                                name: e.target.value,
+                              })
+                            }
+                            placeholder="Passenger name"
+                            required
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor={`pax-age-${seat.seatCode}`}
+                            className="text-[11px] text-zinc-600"
+                          >
+                            Age
+                          </Label>
+                          <Input
+                            id={`pax-age-${seat.seatCode}`}
+                            type="text"
+                            inputMode="numeric"
+                            pattern="\d{1,3}"
+                            value={draft.age}
+                            onChange={(e) =>
+                              updatePassengerDraft(seat.seatCode, {
+                                age: e.target.value.replace(/\D/g, '').slice(0, 3),
+                              })
+                            }
+                            placeholder="28"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-medium text-zinc-600">
+                            Gender
+                          </span>
+                          <div
+                            className="grid grid-cols-3 gap-1"
+                            role="radiogroup"
+                            aria-label={`Gender for seat ${seat.seatCode}`}
+                          >
+                            {(['MALE', 'FEMALE', 'OTHER'] as const).map((g) => {
+                              const radioId = `pax-gender-${seat.seatCode}-${g}`;
+                              const selected = draft.gender === g;
+                              return (
+                                <label
+                                  key={g}
+                                  htmlFor={radioId}
+                                  className={cn(
+                                    'flex h-9 cursor-pointer items-center justify-center rounded-lg border text-xs font-medium transition-colors',
+                                    selected
+                                      ? g === 'FEMALE'
+                                        ? 'border-rose-600 bg-rose-600 text-white'
+                                        : 'border-zinc-950 bg-zinc-950 text-white'
+                                      : 'border-black/[0.08] bg-white text-zinc-700 hover:bg-zinc-50',
+                                  )}
+                                >
+                                  <input
+                                    id={radioId}
+                                    type="radio"
+                                    name={`gender-${seat.seatCode}`}
+                                    value={g}
+                                    checked={selected}
+                                    onChange={() =>
+                                      updatePassengerDraft(seat.seatCode, {
+                                        gender: g,
+                                      })
+                                    }
+                                    className="visually-hidden"
+                                  />
+                                  {g === 'MALE' ? 'M' : g === 'FEMALE' ? 'F' : 'O'}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor={`pax-phone-${seat.seatCode}`}
+                            className="text-[11px] text-zinc-600"
+                          >
+                            Phone
+                          </Label>
+                          <Input
+                            id={`pax-phone-${seat.seatCode}`}
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel"
+                            value={draft.phone}
+                            onChange={(e) =>
+                              updatePassengerDraft(seat.seatCode, {
+                                phone: e.target.value,
+                              })
+                            }
+                            placeholder="9880011223"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor={`pax-bp-${seat.seatCode}`}
+                            className="text-[11px] text-zinc-600"
+                          >
+                            Boarding
+                          </Label>
+                          <Select
+                            id={`pax-bp-${seat.seatCode}`}
+                            value={draft.boardingPoint}
+                            onChange={(e) =>
+                              updatePassengerDraft(seat.seatCode, {
+                                boardingPoint: e.target.value,
+                              })
+                            }
+                            className="text-xs"
+                          >
+                            {boardingOptions.map((bp) => (
+                              <option key={bp.name} value={bp.name}>
+                                {toDisplayTitle(bp.name)} ({formatOffsetMinutes(bp.offset_mins)})
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label
+                            htmlFor={`pax-dp-${seat.seatCode}`}
+                            className="text-[11px] text-zinc-600"
+                          >
+                            Dropping
+                          </Label>
+                          <Select
+                            id={`pax-dp-${seat.seatCode}`}
+                            value={draft.droppingPoint}
+                            onChange={(e) =>
+                              updatePassengerDraft(seat.seatCode, {
+                                droppingPoint: e.target.value,
+                              })
+                            }
+                            className="text-xs"
+                          >
+                            {droppingOptions.map((dp) => (
+                              <option key={dp.name} value={dp.name}>
+                                {toDisplayTitle(dp.name)} ({formatOffsetMinutes(dp.offset_mins)})
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                      </div>
+
+                      {genderError && (
+                        <p
+                          role="alert"
+                          className="flex items-start gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700"
+                        >
+                          <ShieldAlert
+                            className="mt-0.5 size-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>{genderError}</span>
+                        </p>
+                      )}
+                    </fieldset>
+                  );
+                })}
+              </div>
+
+              {/* Payment Mode */}
+              <fieldset className="space-y-2 border-t border-zinc-100 pt-4">
+                <legend className="text-xs font-medium text-zinc-600">
+                  Payment Method
+                </legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {COUNTER_PAYMENT_MODES.map((mode) => {
+                    const modeId = `pay-mode-${mode.value}`;
+                    const active = paymentMode === mode.value;
+                    return (
+                      <label
+                        key={mode.value}
+                        htmlFor={modeId}
+                        className={cn(
+                          'flex h-9 cursor-pointer items-center justify-center rounded-lg border text-xs font-medium transition-colors',
+                          active
+                            ? 'border-zinc-950 bg-zinc-950 text-white'
+                            : 'border-black/[0.08] bg-white text-zinc-700 hover:bg-zinc-50',
+                        )}
+                      >
+                        <input
+                          id={modeId}
+                          type="radio"
+                          name="paymentMode"
+                          value={mode.value}
+                          checked={active}
+                          onChange={() => setPaymentMode(mode.value)}
+                          className="visually-hidden"
+                        />
+                        {mode.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              {/* Fare Summary */}
+              <div className="space-y-1.5 border-t border-zinc-100 pt-4 text-xs">
+                <div className="flex items-center justify-between text-zinc-500">
+                  <span>
+                    Base Fare ({myLockedSeats.length} seat
+                    {myLockedSeats.length > 1 ? 's' : ''})
+                  </span>
+                  <span className="tabular-nums">
+                    {formatCurrency(fareSummary.baseFare, currency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-zinc-500">
+                  <span>GST ({availability?.gstRatePct ?? 5}%)</span>
+                  <span className="tabular-nums">
+                    {formatCurrency(fareSummary.gstAmount, currency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1.5 text-sm font-semibold text-zinc-950">
+                  <span>Total</span>
+                  <span className="tabular-nums">
+                    {formatCurrency(fareSummary.totalFare, currency)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  disabled={confirmMutation.isPending || trip.status !== 'SCHEDULED'}
+                >
+                  {confirmMutation.isPending
+                    ? 'Confirming...'
+                    : `Confirm Booking · ${formatCurrency(fareSummary.totalFare, currency)}`}
+                </Button>
+              </div>
+            </form>
+          )}
         </aside>
       </div>
 

@@ -29,10 +29,10 @@ async function TripPosContent({
   const parsedId = uuidSchema.safeParse(tripId);
   if (!parsedId.success) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
         <CardHeader>
-          <CardTitle>Invalid Trip Identifier</CardTitle>
-          <CardDescription>The requested trip ID is not a valid UUID.</CardDescription>
+          <CardTitle>Trip Not Found</CardTitle>
+          <CardDescription>This trip link is invalid or no longer available.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button asChild variant="outline" size="sm">
@@ -52,12 +52,12 @@ async function TripPosContent({
 
   if (!detail) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
         <CardHeader>
           <CardTitle>Trip Not Found</CardTitle>
           <CardDescription>
-            This trip does not exist under active operator{' '}
-            <strong>{session.operator.name}</strong> (or belongs to another tenant).
+            This trip is not available under{' '}
+            <strong>{session.operator.name}</strong>.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -113,12 +113,11 @@ export default function TripPosPage({
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-14 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="grid gap-4 lg:grid-cols-12">
-            <div className="h-96 animate-pulse rounded-lg border border-slate-200 bg-white lg:col-span-8" />
-            <div className="h-96 animate-pulse rounded-lg border border-slate-200 bg-white lg:col-span-4" />
+        <div className="mx-auto max-w-[1440px] space-y-6">
+          <div className="h-12 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="h-[520px] animate-pulse rounded-xl border border-black/[0.06] bg-white lg:col-span-8" />
+            <div className="h-[520px] animate-pulse rounded-xl border border-black/[0.06] bg-white lg:col-span-4" />
           </div>
         </div>
       }

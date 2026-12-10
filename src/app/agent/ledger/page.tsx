@@ -45,9 +45,9 @@ export default function AgentLedgerPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-4">
-          <div className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="h-80 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

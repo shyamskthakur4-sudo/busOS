@@ -19,7 +19,7 @@ async function CrewTripsContent() {
 
   if (!isCrewAccessRole(session.userRole)) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
           <CardTitle>Crew Access Restricted</CardTitle>
           <CardDescription>
@@ -51,10 +51,13 @@ export default function CrewPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-3">
-          <div className="h-12 animate-pulse rounded-lg bg-slate-200" />
-          <div className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-44 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <div className="h-9 w-44 animate-pulse rounded-lg bg-zinc-200/70" />
+            <div className="h-9 w-24 animate-pulse rounded-lg bg-zinc-200/70" />
+          </div>
+          <div className="h-20 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="h-44 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { BookingDetailRecord } from '@/lib/services/bookings';
 import type { PublicOperatorProfile } from '@/lib/services/operators';
+import { SURFACE_CARD_CLASS } from '@/lib/ui-format';
+import { cn } from '@/lib/utils';
 import { D2cTicketCard } from './d2c-ticket-card';
 
 interface D2cTicketLookupProps {
@@ -79,7 +81,7 @@ export function D2cTicketLookup({
       }
       setBooking(data.booking);
     } catch {
-      setError('Unable to reach booking lookup service. Please try again.');
+      setError('Unable to reach ticket lookup. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -90,28 +92,25 @@ export function D2cTicketLookup({
       <div className="busos-no-print space-y-2">
         <Link
           href={homeHref}
-          className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-950"
+          className="inline-flex h-9 items-center gap-1.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-950"
         >
           <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Back to {operator.name} Booking
+          Back to {operator.name}
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-950 sm:text-3xl">
-          Retrieve Your E-Ticket
+        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+          Find Your Ticket
         </h1>
-        <p className="text-sm text-neutral-600">
-          Enter your PNR reference and the passenger mobile number to view, print,
-          or share your ticket on WhatsApp.
+        <p className="text-xs text-zinc-500">
+          Enter your PNR and mobile number to view, print, or share your boarding pass.
         </p>
       </div>
 
-      <section className="busos-no-print rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-[0_1px_4px_rgba(10,10,11,0.03)] sm:p-6">
+      <section className={cn(SURFACE_CARD_CLASS, 'busos-no-print rounded-2xl p-6')}>
         <search>
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor={pnrId} className="text-xs font-medium text-neutral-700">
-                  PNR Number
-                </Label>
+                <Label htmlFor={pnrId}>PNR Number</Label>
                 <Input
                   ref={pnrRef}
                   id={pnrId}
@@ -121,19 +120,17 @@ export function D2cTicketLookup({
                     setPnr(e.target.value.toUpperCase());
                     if (error) setError(null);
                   }}
-                  placeholder="e.g. BOS7X9K2M1"
+                  placeholder="BOS7X9K2M1"
                   autoCorrect="off"
                   autoCapitalize="characters"
                   spellCheck={false}
                   required
-                  className="min-h-12 rounded-xl border-neutral-200 bg-[#FBFBFA] font-mono text-base uppercase tracking-wider text-neutral-950 sm:text-sm"
+                  className="h-10 rounded-lg font-mono text-sm uppercase tracking-wider"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor={phoneId} className="text-xs font-medium text-neutral-700">
-                  Passenger Phone
-                </Label>
+                <Label htmlFor={phoneId}>Mobile Number</Label>
                 <Input
                   ref={phoneRef}
                   id={phoneId}
@@ -146,9 +143,9 @@ export function D2cTicketLookup({
                     setPhone(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder="e.g. 9880012345"
+                  placeholder="9880012345"
                   required
-                  className="min-h-12 rounded-xl border-neutral-200 bg-[#FBFBFA] font-mono text-base text-neutral-950 sm:text-sm"
+                  className="h-10 rounded-lg text-sm tabular-nums"
                 />
               </div>
             </div>
@@ -156,21 +153,19 @@ export function D2cTicketLookup({
             {error && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900"
+                className="flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-xs text-red-900"
               >
-                <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-700" aria-hidden="true" />
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-600" aria-hidden="true" />
                 <span>{error}</span>
               </div>
             )}
 
-            <Button
-              type="submit"
-              disabled={loading}
-              className="min-h-12 w-full rounded-xl bg-neutral-950 text-sm font-medium text-white hover:bg-neutral-800"
-            >
-              <Search className="size-4" aria-hidden="true" />
-              {loading ? 'Looking up ticket...' : 'Find E-Ticket'}
-            </Button>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={loading} className="w-full sm:w-auto">
+                <Search className="size-4" aria-hidden="true" />
+                {loading ? 'Searching...' : 'Find Ticket'}
+              </Button>
+            </div>
           </form>
         </search>
       </section>
@@ -184,13 +179,13 @@ export function D2cTicketLookup({
         />
       ) : (
         !error && (
-          <div className="busos-no-print flex flex-col items-center justify-center rounded-2xl border border-dashed border-neutral-200 bg-white/60 px-6 py-10 text-center">
-            <Ticket className="size-6 text-neutral-400" aria-hidden="true" />
-            <p className="mt-2.5 text-sm font-medium text-neutral-700">
-              Your digital boarding pass appears here
+          <div className="busos-no-print flex flex-col items-center justify-center rounded-2xl border border-dashed border-zinc-200 bg-white/60 px-6 py-10 text-center">
+            <Ticket className="size-6 text-zinc-400" aria-hidden="true" />
+            <p className="mt-2.5 text-sm font-medium text-zinc-700">
+              Your e-ticket will appear here
             </p>
-            <p className="mt-1 text-xs text-neutral-500">
-              Both PNR and matching booking phone number are verified against {operator.name} records.
+            <p className="mt-1 text-xs text-zinc-500">
+              PNR and booking phone number are verified against {operator.name}.
             </p>
           </div>
         )

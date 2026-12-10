@@ -19,13 +19,12 @@ async function AgentsDashboardContent() {
 
   if (!isOperatorManagerRole(session.userRole)) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
           <CardTitle>Access Restricted</CardTitle>
           <CardDescription>
-            B2B agent management and wallet operations are restricted to{' '}
-            <code className="font-mono">OPERATOR_ADMIN</code> and{' '}
-            <code className="font-mono">BRANCH_MANAGER</code> accounts.
+            Agent management and wallet controls are limited to operator administrators and branch
+            managers.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -53,15 +52,15 @@ export default function DashboardAgentsPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-8 w-72 animate-pulse rounded bg-slate-200" />
-          <div className="grid gap-3 sm:grid-cols-4">
-            <div className="h-20 animate-pulse rounded-lg border border-slate-200 bg-white" />
-            <div className="h-20 animate-pulse rounded-lg border border-slate-200 bg-white" />
-            <div className="h-20 animate-pulse rounded-lg border border-slate-200 bg-white" />
-            <div className="h-20 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="h-9 w-56 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+            <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+            <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+            <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
           </div>
-          <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+          <div className="h-80 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

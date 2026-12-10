@@ -26,22 +26,19 @@ async function BookStorefrontContent({
   const catalog = await getCachedD2cStorefrontCatalog(operatorSlug);
   if (!catalog) {
     return (
-      <div className="mx-auto max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-neutral-950">
+      <div className="mx-auto max-w-lg rounded-2xl border border-black/[0.06] bg-white p-8 text-center shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_12px_rgba(0,0,0,0.02)]">
+        <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-950">
           Storefront Not Found
         </h1>
-        <p className="mt-2 text-sm text-neutral-600">
-          No active bus operator matches the slug{' '}
-          <code className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">
-            {operatorSlug}
-          </code>
-          .
+        <p className="mt-2 text-sm text-zinc-600">
+          We couldn&apos;t find an active bus storefront for{' '}
+          <span className="font-medium text-zinc-950">{operatorSlug}</span>.
         </p>
         <Link
           href="/"
-          className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-neutral-950 px-5 text-xs font-medium text-white hover:bg-neutral-800"
+          className="mt-5 inline-flex h-9 items-center rounded-lg bg-zinc-950 px-4 text-sm font-medium text-white shadow-xs transition-all hover:bg-zinc-800 active:scale-[0.99]"
         >
-          Return to BusOS Control Plane
+          Return Home
         </Link>
       </div>
     );
@@ -97,8 +94,8 @@ export default function BookStorefrontPage({
     <Suspense
       fallback={
         <div className="space-y-6">
-          <div className="h-20 w-2/3 animate-pulse rounded-2xl bg-neutral-200/70" />
-          <div className="h-40 animate-pulse rounded-2xl border border-neutral-200 bg-white" />
+          <div className="mx-auto h-20 w-2/3 animate-pulse rounded-2xl bg-zinc-200/70" />
+          <div className="mx-auto h-40 max-w-4xl animate-pulse rounded-2xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

@@ -6,7 +6,18 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { buildWhatsAppTicketUrl } from '@/lib/pos/receipt';
 import type { BookingDetailRecord } from '@/lib/services/bookings';
-import { formatCurrency } from '@/lib/utils';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  formatDisplayTimestamp,
+  formatRouteDisplay,
+  hasDistinctRouteSubtitle,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
+import { cn, formatCurrency } from '@/lib/utils';
 
 interface D2cTicketCardProps {
   booking: BookingDetailRecord;
@@ -46,24 +57,27 @@ export function D2cTicketCard({
   const whatsappUrl = buildWhatsAppTicketUrl(booking, operatorName, currency);
 
   return (
-    <article className="busos-ticket-printable overflow-hidden rounded-2xl border border-neutral-200/90 bg-white shadow-[0_2px_12px_rgba(10,10,11,0.04)]">
-      {/* Top Band */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200/80 bg-neutral-50/70 px-6 py-5">
+    <article
+      className={cn(
+        SURFACE_CARD_CLASS,
+        'busos-ticket-printable overflow-hidden rounded-2xl',
+      )}
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 px-6 py-5">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <CheckCircle2
-              className="size-4 text-emerald-700 busos-no-print"
+              className="size-4 text-emerald-600 busos-no-print"
               aria-hidden="true"
             />
-            <span className="text-xs font-medium uppercase tracking-widest text-neutral-500">
-              Confirmed E-Ticket
-            </span>
+            <span className="text-xs font-medium text-zinc-500">E-Ticket</span>
           </div>
-          <h2 className="text-lg font-semibold tracking-tight text-neutral-950">
+          <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950">
             {operatorName}
           </h2>
           {operatorGstNumber && (
-            <p className="font-mono text-[11px] text-neutral-500">
+            <p className="text-[11px] text-zinc-400 tabular-nums">
               GSTIN {operatorGstNumber}
             </p>
           )}
@@ -71,6 +85,7 @@ export function D2cTicketCard({
 
         <div className="flex flex-col items-end gap-1.5">
           <Badge
+            dot
             variant={
               booking.status === 'CONFIRMED'
                 ? 'available'
@@ -79,95 +94,113 @@ export function D2cTicketCard({
                   : 'destructive'
             }
           >
-            {booking.status}
+            {booking.status === 'CONFIRMED'
+              ? 'Confirmed'
+              : booking.status === 'PARTIAL_CANCEL'
+                ? 'Partial Cancel'
+                : 'Cancelled'}
           </Badge>
-          <p className="font-mono text-xs text-neutral-500 tabular-nums">
-            {new Date(booking.createdAt).toLocaleString('en-IN')}
+          <p className="text-xs text-zinc-400 tabular-nums">
+            {formatDisplayTimestamp(booking.createdAt)}
           </p>
         </div>
       </div>
 
       {/* PNR & Journey Summary */}
       <div className="space-y-6 p-6">
-        <div className="grid gap-4 rounded-xl border border-neutral-200/80 bg-[#FBFBFA] p-4 sm:grid-cols-3">
+        <div className="grid gap-4 rounded-xl bg-zinc-50 p-4 sm:grid-cols-3">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-              PNR Reference
-            </p>
-            <p className="mt-1 font-mono text-xl font-bold tracking-wider text-neutral-950 tabular-nums">
-              {booking.pnr}
+            <p className="text-[11px] font-medium text-zinc-500">PNR</p>
+            <p className="mt-1">
+              <span className="inline-flex items-center rounded-md bg-zinc-950 px-2.5 py-1 font-mono text-sm font-semibold tracking-wider text-white">
+                {booking.pnr}
+              </span>
             </p>
           </div>
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-              Journey
+            <p className="text-[11px] font-medium text-zinc-500">Journey</p>
+            <p className="mt-1 text-sm font-semibold text-zinc-950">
+              {formatCityPair(booking.fromCity, booking.toCity)}
             </p>
-            <p className="mt-1 text-sm font-semibold text-neutral-950">
-              {booking.fromCity} → {booking.toCity}
-            </p>
-            <p className="text-xs text-neutral-500">{booking.routeName}</p>
+            {hasDistinctRouteSubtitle(
+              booking.routeName,
+              booking.fromCity,
+              booking.toCity,
+            ) && (
+              <p className="text-xs text-zinc-500">
+                {formatRouteDisplay(booking.routeName)}
+              </p>
+            )}
           </div>
           <div className="sm:text-right">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-              Travel Date &amp; Coach
+            <p className="text-[11px] font-medium text-zinc-500">
+              Date &amp; Bus
             </p>
-            <p className="mt-1 font-mono text-sm font-semibold text-neutral-950 tabular-nums">
-              {booking.travelDate}
+            <p className="mt-1 text-sm font-semibold text-zinc-950 tabular-nums">
+              {formatDisplayDate(booking.travelDate)}
             </p>
-            <p className="font-mono text-xs text-neutral-600">{booking.busNumber}</p>
+            <div className="mt-1 flex sm:justify-end">
+              <span className={IDENTIFIER_TAG_CLASS}>
+                {formatBusPlate(booking.busNumber)}
+              </span>
+            </div>
           </div>
         </div>
 
         {/* Passengers */}
-        <div className="overflow-x-auto rounded-xl border border-neutral-200/80">
+        <div className="overflow-x-auto border-y border-zinc-100">
           <table className="w-full text-left text-xs">
             <caption className="visually-hidden">
               Passengers on e-ticket {booking.pnr}
             </caption>
-            <thead className="border-b border-neutral-200/80 bg-neutral-50/70 text-neutral-600">
+            <thead className="border-b border-zinc-100 text-zinc-500">
               <tr>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="py-3 pr-4 font-medium">
                   Seat
                 </th>
                 <th scope="col" className="px-4 py-3 font-medium">
                   Passenger
                 </th>
                 <th scope="col" className="px-4 py-3 font-medium">
-                  Boarding &amp; Dropping
+                  Boarding → Dropping
                 </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
+                <th scope="col" className="py-3 pl-4 text-right font-medium">
                   Status
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200/70">
+            <tbody className="divide-y divide-zinc-100">
               {booking.passengers.map((pax) => (
                 <tr key={pax.id} className="bg-white">
-                  <td className="px-4 py-3 font-mono text-sm font-semibold text-neutral-950">
+                  <td className="py-3.5 pr-4 text-sm font-semibold text-zinc-950 tabular-nums">
                     {pax.seatCode}
                   </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-neutral-950">
-                      {pax.name}{' '}
-                      <span className="text-neutral-500">
+                  <td className="px-4 py-3.5">
+                    <p className="font-medium text-zinc-950">
+                      {toDisplayTitle(pax.name)}{' '}
+                      <span className="text-zinc-400 tabular-nums">
                         ({pax.age}
                         {pax.gender.charAt(0)})
                       </span>
                     </p>
-                    <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                    <p className="text-[11px] text-zinc-500 tabular-nums">
                       {pax.phone}
                     </p>
                   </td>
-                  <td className="px-4 py-3 text-neutral-700">
-                    <p className="font-medium text-neutral-900">{pax.boardingPoint}</p>
-                    <p className="text-[11px] text-neutral-500">→ {pax.droppingPoint}</p>
+                  <td className="px-4 py-3.5 text-zinc-700">
+                    <p className="font-medium text-zinc-950">
+                      {toDisplayTitle(pax.boardingPoint)}
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      → {toDisplayTitle(pax.droppingPoint)}
+                    </p>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="py-3.5 pl-4 text-right">
                     <Badge
+                      dot
                       variant={pax.status === 'CONFIRMED' ? 'available' : 'destructive'}
-                      className="text-[10px]"
                     >
-                      {pax.status}
+                      {pax.status === 'CONFIRMED' ? 'Confirmed' : 'Cancelled'}
                     </Badge>
                   </td>
                 </tr>
@@ -177,29 +210,29 @@ export function D2cTicketCard({
         </div>
 
         {/* Fare Breakdown */}
-        <div className="space-y-2 rounded-xl border border-neutral-200/80 bg-[#FBFBFA] px-5 py-4 text-xs">
-          <div className="flex items-center justify-between text-neutral-600">
+        <div className="space-y-1.5 rounded-xl bg-zinc-50 px-5 py-4 text-xs">
+          <div className="flex items-center justify-between text-zinc-500">
             <span>Base Fare</span>
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {formatCurrency(baseFare, currency)}
             </span>
           </div>
-          <div className="flex items-center justify-between text-neutral-600">
+          <div className="flex items-center justify-between text-zinc-500">
             <span>GST</span>
-            <span className="font-mono tabular-nums">
+            <span className="tabular-nums">
               {formatCurrency(booking.gstAmount, currency)}
             </span>
           </div>
-          <div className="flex items-center justify-between border-t border-neutral-200 pt-2.5 text-sm font-semibold text-neutral-950">
-            <span>Total Paid ({booking.channel})</span>
-            <span className="font-mono tabular-nums">
+          <div className="flex items-center justify-between border-t border-zinc-200/70 pt-2 text-sm font-semibold text-zinc-950">
+            <span>Total Paid</span>
+            <span className="tabular-nums">
               {formatCurrency(booking.totalFare, currency)}
             </span>
           </div>
           {Number(booking.refundedAmount) > 0 && (
-            <div className="flex items-center justify-between text-emerald-800">
+            <div className="flex items-center justify-between text-emerald-700">
               <span>Refunded</span>
-              <span className="font-mono font-semibold tabular-nums">
+              <span className="font-semibold tabular-nums">
                 -{formatCurrency(booking.refundedAmount, currency)}
               </span>
             </div>
@@ -208,23 +241,22 @@ export function D2cTicketCard({
       </div>
 
       {/* Actions */}
-      <div className="busos-no-print flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200/80 bg-neutral-50/60 px-6 py-4">
-        <p className="text-xs text-neutral-500">
-          Carry a valid government photo ID during boarding.
+      <div className="busos-no-print flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/60 px-6 py-4">
+        <p className="text-xs text-zinc-500">
+          Carry a valid photo ID during boarding.
         </p>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
-            className="min-h-11 rounded-xl border-neutral-300 bg-white px-4 text-xs font-medium text-neutral-900 hover:bg-neutral-50"
             onClick={handlePrint}
           >
             <Printer className="size-3.5" aria-hidden="true" />
-            Print E-Ticket
+            Print Ticket
           </Button>
           <Button
             asChild
-            className="min-h-11 rounded-xl bg-emerald-700 px-4 text-xs font-medium text-white hover:bg-emerald-800"
+            className="bg-emerald-700 text-white hover:bg-emerald-800"
           >
             <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
               <MessageCircle className="size-3.5" aria-hidden="true" />

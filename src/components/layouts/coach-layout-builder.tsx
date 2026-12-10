@@ -3,6 +3,7 @@
 import {
   AlertCircle,
   Armchair,
+  ArrowLeft,
   BedDouble,
   CheckCircle2,
   Columns3,
@@ -14,7 +15,6 @@ import {
   Plus,
   RectangleHorizontal,
   Save,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -25,13 +25,6 @@ import {
 } from '@/app/dashboard/actions';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -56,6 +49,7 @@ import type {
   SeatGenderQuota,
 } from '@/lib/engine/types';
 import type { CoachLayoutRecord } from '@/lib/services/coach-layouts';
+import { SURFACE_CARD_CLASS, toDisplayTitle } from '@/lib/ui-format';
 import { cn } from '@/lib/utils';
 import { saveCoachLayoutSchema } from '@/lib/validation';
 
@@ -94,20 +88,14 @@ function hydrateSavedLayoutGrid(layout: CoachLayoutRecord): CoachGridCell[] {
 const PAINT_TOOLS: ReadonlyArray<{
   id: PaintTool;
   label: string;
-  hint: string;
   icon: typeof MousePointer2;
 }> = [
-  { id: 'SELECT', label: 'Select', hint: 'Inspect seat', icon: MousePointer2 },
-  { id: 'SEATER', label: 'Seater 1×1', hint: 'Standard seat', icon: Armchair },
-  { id: 'SLEEPER_V', label: 'Sleeper 2×1', hint: 'Vertical berth', icon: BedDouble },
-  {
-    id: 'SLEEPER_H',
-    label: 'Sleeper 1×2',
-    hint: 'Horizontal berth',
-    icon: RectangleHorizontal,
-  },
-  { id: 'AISLE', label: 'Aisle', hint: 'Corridor gap', icon: Columns3 },
-  { id: 'EMPTY', label: 'Empty', hint: 'Clear cell', icon: Eraser },
+  { id: 'SELECT', label: 'Select', icon: MousePointer2 },
+  { id: 'SEATER', label: 'Seater', icon: Armchair },
+  { id: 'SLEEPER_V', label: 'Sleeper 2×1', icon: BedDouble },
+  { id: 'SLEEPER_H', label: 'Sleeper 1×2', icon: RectangleHorizontal },
+  { id: 'AISLE', label: 'Aisle', icon: Columns3 },
+  { id: 'EMPTY', label: 'Erase', icon: Eraser },
 ];
 
 export function CoachLayoutBuilder({
@@ -118,6 +106,7 @@ export function CoachLayoutBuilder({
   const [isPending, startTransition] = useTransition();
 
   const [savedLayouts, setSavedLayouts] = useState<CoachLayoutRecord[]>(initialLayouts);
+  const [viewMode, setViewMode] = useState<'list' | 'editor'>('list');
 
   const firstLayout = initialLayouts[0];
   const initialDraft = useMemo(() => {
@@ -167,6 +156,7 @@ export function CoachLayoutBuilder({
 
   const layoutNameId = useId();
   const busTypeId = useId();
+  const presetSelectId = useId();
   const rowsInputId = useId();
   const colsInputId = useId();
   const seatCodeInputId = useId();
@@ -199,7 +189,6 @@ export function CoachLayoutBuilder({
     [grid, activeDeck],
   );
 
-  // Build map of covered coordinates -> cell so grid slots render cleanly
   const slotLookup = useMemo(() => {
     const map = new Map<string, { cell: CoachGridCell; isAnchor: boolean }>();
     for (const cell of deckCells) {
@@ -261,13 +250,14 @@ export function CoachLayoutBuilder({
     setSelectedCoord(null);
     setManualAdjacencyCodes(new Set());
     setManualSeatIndices(new Set());
+    setViewMode('editor');
     setFeedback({
       type: 'success',
-      message: `Loaded preset "${next.name}". Customize cells or save directly.`,
+      message: `Loaded template "${next.name}". Customize seats or save.`,
     });
   }
 
-  function loadSavedLayout(layout: CoachLayoutRecord) {
+  function openLayoutInEditor(layout: CoachLayoutRecord) {
     setEditingId(layout.id);
     setName(layout.name);
     setBusType(layout.busType);
@@ -278,9 +268,28 @@ export function CoachLayoutBuilder({
     setManualSeatIndices(new Set());
     setConfirmDeleteId(null);
     setFeedback(null);
+    setViewMode('editor');
   }
 
-  function startNewBlankLayout() {
+  function startNewLayout(presetId?: CoachPresetId) {
+    if (presetId) {
+      loadPreset(presetId);
+      return;
+    }
+    const preset = initializeFromPreset('sleeper-2-1-36');
+    setEditingId(undefined);
+    setName('New Coach Layout');
+    setBusType(preset.busType);
+    setGrid(preset.grid);
+    setActiveDeck('LOWER');
+    setSelectedCoord(null);
+    setManualAdjacencyCodes(new Set());
+    setManualSeatIndices(new Set());
+    setFeedback(null);
+    setViewMode('editor');
+  }
+
+  function startBlankCanvas() {
     const lowerBlank = buildBlankDeckGrid('LOWER', 10, 4);
     const upperBlank = buildBlankDeckGrid('UPPER', 10, 4);
     setEditingId(undefined);
@@ -301,9 +310,10 @@ export function CoachLayoutBuilder({
     setGrid(hydrateSavedLayoutGrid(layout));
     setActiveDeck('LOWER');
     setSelectedCoord(null);
+    setViewMode('editor');
     setFeedback({
       type: 'success',
-      message: `Loaded copy of "${layout.name}". Click Save Layout to persist as new.`,
+      message: `Opened a copy of "${layout.name}". Click Save Layout to create it.`,
     });
   }
 
@@ -324,7 +334,6 @@ export function CoachLayoutBuilder({
       return;
     }
 
-    // If initial click lands on an existing seat of the matching tool type, select it for inspection
     if (
       isInitialClick &&
       existingEntry &&
@@ -344,7 +353,6 @@ export function CoachLayoutBuilder({
       return;
     }
 
-    // Prevent multi-cell sleepers from overwriting the second half of a sleeper placed in this same drag stroke
     if (!isInitialClick && strokeCoveredRef.current.has(slotKey)) {
       return;
     }
@@ -405,7 +413,7 @@ export function CoachLayoutBuilder({
     );
     setFeedback({
       type: 'success',
-      message: `Auto-numbered seats (L1.. / U1..) and recomputed side-by-side adjacency.`,
+      message: 'Auto-numbered seats and updated side-by-side seat links.',
     });
   }
 
@@ -414,7 +422,7 @@ export function CoachLayoutBuilder({
     setGrid((prev) => computeAdjacentSeatCodes(prev));
     setFeedback({
       type: 'success',
-      message: 'Recomputed adjacent_seat_code pairs across both decks.',
+      message: 'Re-linked side-by-side seat pairs across both decks.',
     });
   }
 
@@ -437,12 +445,7 @@ export function CoachLayoutBuilder({
       const updatedCell = updater(prev[targetIdx], targetIdx);
       const next = prev.map((c, idx) => (idx === targetIdx ? updatedCell : { ...c }));
 
-      // If seat_code was renamed, keep existing adjacency pointers referencing the new seat_code
-      if (
-        oldCode &&
-        updatedCell.seat_code &&
-        oldCode !== updatedCell.seat_code
-      ) {
+      if (oldCode && updatedCell.seat_code && oldCode !== updatedCell.seat_code) {
         for (const c of next) {
           if (c.deck === updatedCell.deck && c.adjacent_seat_code === oldCode) {
             c.adjacent_seat_code = updatedCell.seat_code;
@@ -473,8 +476,6 @@ export function CoachLayoutBuilder({
   function handleSaveLayout() {
     setFeedback(null);
 
-    // Strip pure EMPTY cells on an unused upper deck so single-deck layouts remain crisp,
-    // while keeping grid coordinates intact
     const payloadGrid = grid.filter((cell) => {
       if (cell.deck === 'UPPER' && summary.upperSeats === 0 && cell.type === 'EMPTY') {
         return false;
@@ -492,7 +493,7 @@ export function CoachLayoutBuilder({
     if (!parsed.success) {
       setFeedback({
         type: 'error',
-        message: parsed.error.issues[0]?.message ?? 'Layout validation failed',
+        message: parsed.error.issues[0]?.message ?? 'Please review the layout fields.',
       });
       return;
     }
@@ -517,7 +518,7 @@ export function CoachLayoutBuilder({
       });
       setFeedback({
         type: 'success',
-        message: `Saved "${saved.name}" (${saved.totalSeats} seats, ${saved.decks} deck${saved.decks === 2 ? 's' : ''}) to PostgreSQL.`,
+        message: `Saved "${saved.name}" (${saved.totalSeats} seats).`,
       });
       router.refresh();
     });
@@ -538,11 +539,7 @@ export function CoachLayoutBuilder({
       setConfirmDeleteId(null);
 
       if (editingId === layoutId) {
-        if (remaining[0]) {
-          loadSavedLayout(remaining[0]);
-        } else {
-          startNewBlankLayout();
-        }
+        setViewMode('list');
       }
 
       setFeedback({
@@ -562,37 +559,278 @@ export function CoachLayoutBuilder({
     }
   }
 
-  return (
-    <div className="mx-auto max-w-[1440px] space-y-4">
-      {/* Top Action Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-              Visual Coach Layout Builder
+  // ---------------------------------------------------------------------------
+  // LIST VIEW ON LOAD
+  // ---------------------------------------------------------------------------
+  if (viewMode === 'list') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+              Coach Layouts
             </h1>
-            <Badge variant={editingId ? 'available' : 'secondary'}>
-              {editingId ? 'Saved Layout' : 'New Draft'}
-            </Badge>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Seating plans, sleeper berths, and side-by-side safety pairs for {operatorName}.
+            </p>
           </div>
-          <p className="text-xs text-slate-500">
-            Configure Lower &amp; Upper decks, 2-cell sleepers, auto-numbering, and
-            side-by-side Ladies Adjacency pairs for{' '}
-            <span className="font-medium text-slate-700">{operatorName}</span>.
-          </p>
+
+          <Button type="button" onClick={() => startNewLayout()}>
+            <Plus className="size-4" aria-hidden="true" />
+            New Layout
+          </Button>
+        </div>
+
+        {feedback && (
+          <div
+            role={feedback.type === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={cn(
+              'flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-medium',
+              feedback.type === 'error'
+                ? 'bg-red-50 text-red-900'
+                : 'bg-emerald-50 text-emerald-900',
+            )}
+          >
+            {feedback.type === 'error' ? (
+              <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+        )}
+
+        <div className={cn(SURFACE_CARD_CLASS, 'overflow-hidden')}>
+          {savedLayouts.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <p className="text-sm font-medium text-zinc-950">No coach layouts yet</p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Start from a ready-made bus template or build a custom deck layout.
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {COACH_PRESET_SUMMARIES.map((preset) => (
+                  <Button
+                    key={preset.id}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => startNewLayout(preset.id)}
+                  >
+                    {preset.label} ({preset.totalSeats})
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <caption className="visually-hidden">Saved coach layouts</caption>
+                <thead className="border-b border-zinc-100 text-zinc-500">
+                  <tr>
+                    <th scope="col" className="px-6 py-3.5 font-medium">
+                      Layout Name
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-medium">
+                      Bus Type
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 font-medium">
+                      Configuration
+                    </th>
+                    <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                      Capacity
+                    </th>
+                    <th scope="col" className="px-6 py-3.5 text-right font-medium">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {savedLayouts.map((layout) => (
+                    <tr
+                      key={layout.id}
+                      className="transition-colors hover:bg-zinc-50/70"
+                    >
+                      <td className="px-6 py-4 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => openLayoutInEditor(layout)}
+                          className="cursor-pointer text-left font-semibold text-zinc-950 hover:underline"
+                        >
+                          {toDisplayTitle(layout.name)}
+                        </button>
+                      </td>
+                      <td className="px-4 py-4 align-middle text-zinc-600">
+                        {toDisplayTitle(layout.busType)}
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <Badge variant="secondary">
+                          {layout.decks === 2 ? 'Double Deck' : 'Single Deck'}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-4 text-right align-middle font-semibold text-zinc-950 tabular-nums">
+                        {layout.totalSeats} seats
+                      </td>
+                      <td className="px-6 py-4 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openLayoutInEditor(layout)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDuplicateLayout(layout)}
+                          >
+                            <Copy className="size-3.5" aria-hidden="true" />
+                            Duplicate
+                          </Button>
+
+                          {confirmDeleteId === layout.id ? (
+                            <div className="inline-flex items-center gap-1 pl-1">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => handleDeleteLayout(layout.id)}
+                                disabled={isPending}
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setConfirmDeleteId(layout.id)}
+                              className="text-zinc-400 hover:bg-red-50 hover:text-red-700"
+                              aria-label={`Delete ${layout.name}`}
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // FOCUSED FULL-HEIGHT WORKSPACE
+  // ---------------------------------------------------------------------------
+  return (
+    <div className="mx-auto flex min-h-[calc(100vh-7rem)] max-w-[1440px] flex-col gap-5">
+      {/* Slim Top Workspace Toolbar */}
+      <div className={cn(SURFACE_CARD_CLASS, 'flex flex-wrap items-center justify-between gap-3 px-4 py-3')}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setViewMode('list');
+              setFeedback(null);
+            }}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Layouts
+          </Button>
+
+          <div className="hidden h-5 w-px bg-zinc-200 sm:block" />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={layoutNameId} className="visually-hidden">
+              Layout name
+            </label>
+            <Input
+              id={layoutNameId}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Layout name"
+              className="h-8 w-52 text-xs font-medium"
+            />
+            <label htmlFor={busTypeId} className="visually-hidden">
+              Bus type
+            </label>
+            <Input
+              id={busTypeId}
+              value={busType}
+              onChange={(e) => setBusType(e.target.value)}
+              placeholder="Bus type"
+              className="h-8 w-40 text-xs"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={presetSelectId} className="visually-hidden">
+            Load preset template
+          </label>
+          <Select
+            id={presetSelectId}
+            value=""
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'BLANK') {
+                startBlankCanvas();
+              } else if (val) {
+                loadPreset(val as CoachPresetId);
+              }
+            }}
+            className="h-8 w-40 text-xs"
+          >
+            <option value="">Templates...</option>
+            {COACH_PRESET_SUMMARIES.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label} ({p.totalSeats})
+              </option>
+            ))}
+            <option value="BLANK">Blank Canvas</option>
+          </Select>
+
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            onClick={startNewBlankLayout}
-            disabled={isPending}
+            onClick={handleAutoNumberAll}
           >
-            <Plus className="size-3.5" aria-hidden="true" />
-            New Blank
+            <Hash className="size-3.5" aria-hidden="true" />
+            Auto-Number
           </Button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleRecomputeAdjacency}
+          >
+            <Link2 className="size-3.5" aria-hidden="true" />
+            Link Pairs
+          </Button>
+
           <Button
             type="button"
             size="sm"
@@ -605,177 +843,74 @@ export function CoachLayoutBuilder({
         </div>
       </div>
 
-      {/* One-Click Presets Strip */}
-      <Card className="border-slate-200 bg-white">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-            <Sparkles className="size-3.5 text-slate-700" aria-hidden="true" />
-            <span>One-Click Coach Presets</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {COACH_PRESET_SUMMARIES.map((preset) => (
-              <Button
-                key={preset.id}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => loadPreset(preset.id)}
-                disabled={isPending}
-                className="h-8 text-xs"
-              >
-                <span>{preset.label}</span>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
-                  {preset.totalSeats}
-                </span>
-              </Button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live="polite"
           className={cn(
-            'flex items-center gap-2 rounded-md border px-3.5 py-2.5 text-xs font-medium',
+            'flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'error'
-              ? 'border-red-200 bg-red-50 text-red-900'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-900',
+              ? 'bg-red-50 text-red-900'
+              : 'bg-emerald-50 text-emerald-900',
           )}
         >
           {feedback.type === 'error' ? (
-            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+            <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
           ) : (
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
           )}
           <span>{feedback.message}</span>
         </div>
       )}
 
-      {/* Main 3-Column Builder Workbench */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[260px_minmax(0,1fr)_280px]">
-        {/* Left: Saved Layouts Library */}
-        <Card className="border-slate-200 bg-white h-fit">
-          <CardHeader className="px-4 py-3">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-              Saved Layouts ({savedLayouts.length})
-            </CardTitle>
-            <CardDescription>Click to edit or duplicate</CardDescription>
-          </CardHeader>
-          <CardContent className="p-2">
-            {savedLayouts.length === 0 ? (
-              <div className="rounded-md border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500">
-                No saved coach layouts yet. Load a preset or paint seats on the canvas,
-                then click Save Layout.
-              </div>
-            ) : (
-              <ul className="space-y-1.5">
-                {savedLayouts.map((layout) => {
-                  const isActive = editingId === layout.id;
-                  return (
-                    <li
-                      key={layout.id}
+      {/* Main 2-Column Workspace: Canvas (Flex) + Seat Inspector (300px) */}
+      <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        {/* Left: Deck Canvas Surface */}
+        <section className={cn(SURFACE_CARD_CLASS, 'flex flex-col')}>
+          {/* Deck Tabs + Grid Size Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-3">
+            <div role="tablist" aria-label="Coach Deck" className="inline-flex items-center rounded-lg bg-zinc-100/90 p-1">
+              {(['LOWER', 'UPPER'] as const).map((deck) => {
+                const selected = activeDeck === deck;
+                const count =
+                  deck === 'LOWER' ? summary.lowerSeats : summary.upperSeats;
+                return (
+                  <button
+                    key={deck}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => {
+                      setActiveDeck(deck);
+                      setSelectedCoord(null);
+                    }}
+                    onKeyDown={(e) => handleDeckTabKeyDown(e, deck)}
+                    className={cn(
+                      'inline-flex h-7 cursor-pointer items-center gap-2 rounded-md px-3 text-xs font-medium transition-all',
+                      selected
+                        ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-zinc-600 hover:text-zinc-950',
+                    )}
+                  >
+                    <span>{deck === 'LOWER' ? 'Lower Deck' : 'Upper Deck'}</span>
+                    <span
                       className={cn(
-                        'rounded-md border p-2.5 transition-colors',
-                        isActive
-                          ? 'border-slate-900 bg-slate-50'
-                          : 'border-slate-200 bg-white hover:border-slate-300',
+                        'text-[11px] tabular-nums',
+                        selected ? 'text-zinc-500' : 'text-zinc-400',
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => loadSavedLayout(layout)}
-                        className="w-full text-left"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-900">
-                            {layout.name}
-                          </span>
-                          <Badge variant="outline" className="font-mono text-[10px]">
-                            {layout.totalSeats}
-                          </Badge>
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                          {layout.busType} · {layout.decks === 2 ? '2 Decks' : '1 Deck'}
-                        </p>
-                      </button>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-                      <div className="mt-2 flex items-center justify-end gap-1 border-t border-slate-100 pt-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateLayout(layout)}
-                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                        >
-                          <Copy className="size-3" aria-hidden="true" />
-                          Duplicate
-                        </button>
-
-                        {confirmDeleteId === layout.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLayout(layout.id)}
-                              disabled={isPending}
-                              className="rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700"
-                            >
-                              Confirm
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="rounded px-1.5 py-0.5 text-[11px] text-slate-500 hover:bg-slate-100"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(layout.id)}
-                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 className="size-3" aria-hidden="true" />
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Center: Metadata + Deck Toggle + Paint Palette + 2D Grid Canvas */}
-        <div className="space-y-4 min-w-0">
-          {/* Metadata & Grid Dimensions */}
-          <Card className="border-slate-200 bg-white">
-            <CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1">
-                <Label htmlFor={layoutNameId}>Layout Name</Label>
-                <Input
-                  id={layoutNameId}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Volvo B11R 2+1 Sleeper"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor={busTypeId}>Bus Type Label</Label>
-                <Input
-                  id={busTypeId}
-                  value={busType}
-                  onChange={(e) => setBusType(e.target.value)}
-                  placeholder="e.g. 2+1 AC Sleeper"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor={rowsInputId}>
-                  {activeDeck === 'LOWER' ? 'Lower' : 'Upper'} Rows (2–20)
+            <div className="flex items-center gap-3 text-xs text-zinc-500">
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor={rowsInputId} className="text-[11px] text-zinc-500">
+                  Rows
                 </Label>
                 <Input
                   id={rowsInputId}
@@ -789,12 +924,13 @@ export function CoachLayoutBuilder({
                       handleResizeDeck(val, deckDimensions.cols);
                     }
                   }}
+                  className="h-7 w-16 px-2 text-xs tabular-nums"
                 />
               </div>
 
-              <div className="space-y-1">
-                <Label htmlFor={colsInputId}>
-                  {activeDeck === 'LOWER' ? 'Lower' : 'Upper'} Cols (3–7)
+              <div className="flex items-center gap-1.5">
+                <Label htmlFor={colsInputId} className="text-[11px] text-zinc-500">
+                  Cols
                 </Label>
                 <Input
                   id={colsInputId}
@@ -808,516 +944,381 @@ export function CoachLayoutBuilder({
                       handleResizeDeck(deckDimensions.rows, val);
                     }
                   }}
+                  className="h-7 w-16 px-2 text-xs tabular-nums"
                 />
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
 
-          {/* Deck Tabs & Paint Brush Toolbar */}
-          <Card className="border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 pt-2.5">
-              {/* Accessible Deck Tablist */}
-              <div role="tablist" aria-label="Coach Deck" className="flex items-center gap-1">
-                {(['LOWER', 'UPPER'] as const).map((deck) => {
-                  const selected = activeDeck === deck;
-                  const count =
-                    deck === 'LOWER' ? summary.lowerSeats : summary.upperSeats;
-                  return (
-                    <button
-                      key={deck}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      tabIndex={selected ? 0 : -1}
-                      onClick={() => {
-                        setActiveDeck(deck);
-                        setSelectedCoord(null);
-                      }}
-                      onKeyDown={(e) => handleDeckTabKeyDown(e, deck)}
-                      className={cn(
-                        'relative flex items-center gap-2 px-3.5 py-2 text-xs font-semibold transition-colors',
-                        selected
-                          ? 'text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:border-b-2 after:border-slate-900'
-                          : 'text-slate-500 hover:text-slate-800',
-                      )}
-                    >
-                      <span>{deck === 'LOWER' ? 'Lower Deck' : 'Upper Deck'}</span>
-                      <span
-                        className={cn(
-                          'rounded px-1.5 py-0.5 font-mono text-[10px]',
-                          selected
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600',
-                        )}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
+          {/* Slim Brush Bar */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-100 bg-zinc-50/60 px-6 py-2.5">
+            {PAINT_TOOLS.map((tool) => {
+              const Icon = tool.icon;
+              const active = paintTool === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setPaintTool(tool.id)}
+                  className={cn(
+                    'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-zinc-950 text-white shadow-2xs'
+                      : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-950',
+                  )}
+                >
+                  <Icon className="size-3.5" aria-hidden="true" />
+                  <span>{tool.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 2D Grid Canvas */}
+          <div className="flex flex-1 flex-col items-center justify-center p-6">
+            {activeDeck === 'UPPER' && summary.upperSeats === 0 && (
+              <p className="mb-4 text-xs text-zinc-500">
+                Upper deck is empty (single-deck bus). Paint berths below to add an upper deck.
+              </p>
+            )}
+
+            <div className="w-full max-w-2xl rounded-2xl bg-zinc-50/90 p-5 select-none">
+              <div className="mb-3 flex items-center justify-between border-b border-zinc-200/70 pb-2 text-[11px] font-medium text-zinc-400">
+                <span>{activeDeck === 'LOWER' ? 'Lower Deck' : 'Upper Deck'}</span>
+                <span>Front / Driver ↑</span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 pb-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAutoNumberAll}
-                  className="h-7 px-2.5 text-[11px]"
+              <div className="overflow-x-auto pb-1">
+                <div
+                  className="mx-auto grid gap-1.5"
+                  style={{
+                    width: 'fit-content',
+                    gridTemplateColumns: `24px repeat(${deckDimensions.cols}, minmax(56px, 68px))`,
+                    gridTemplateRows: `18px repeat(${deckDimensions.rows}, 46px)`,
+                  }}
                 >
-                  <Hash className="size-3" aria-hidden="true" />
-                  Auto-Number (L/U)
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRecomputeAdjacency}
-                  className="h-7 px-2.5 text-[11px]"
-                >
-                  <Link2 className="size-3" aria-hidden="true" />
-                  Recompute Adjacency
-                </Button>
-              </div>
-            </div>
-
-            {/* Paint Tools */}
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-slate-50/70 px-4 py-2.5">
-              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Brush:
-              </span>
-              {PAINT_TOOLS.map((tool) => {
-                const Icon = tool.icon;
-                const active = paintTool === tool.id;
-                return (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setPaintTool(tool.id)}
-                    className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
-                      active
-                        ? 'border-slate-900 bg-slate-900 text-white shadow-2xs'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100',
-                    )}
-                  >
-                    <Icon className="size-3.5" aria-hidden="true" />
-                    <span>{tool.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 2D Interactive Grid Canvas */}
-            <CardContent className="p-4 sm:p-6">
-              {activeDeck === 'UPPER' && summary.upperSeats === 0 && (
-                <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  Upper deck currently has 0 berths (saved as a 1-deck coach). Paint{' '}
-                  <strong className="text-slate-900">Sleeper</strong> or{' '}
-                  <strong className="text-slate-900">Seater</strong> cells below to
-                  convert this layout to a 2-deck coach.
-                </div>
-              )}
-
-              <div className="flex flex-col items-center">
-                {/* Coach Shell Container */}
-                <div className="w-full max-w-2xl rounded-xl border border-slate-300 bg-slate-50/60 p-4 shadow-xs select-none">
-                  {/* Bus Front Header */}
-                  <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <span>{activeDeck} DECK · FRONT</span>
-                    <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] text-slate-700">
-                      DRIVER CABIN →
-                    </span>
-                  </div>
-
-                  {/* Interactive Grid */}
-                  <div className="overflow-x-auto pb-2">
+                  <div />
+                  {Array.from({ length: deckDimensions.cols }, (_, c) => (
                     <div
-                      className="mx-auto grid gap-1.5"
-                      style={{
-                        width: 'fit-content',
-                        gridTemplateColumns: `28px repeat(${deckDimensions.cols}, minmax(56px, 68px))`,
-                        gridTemplateRows: `20px repeat(${deckDimensions.rows}, 46px)`,
-                      }}
+                      key={`col-hdr-${c}`}
+                      className="flex items-center justify-center text-[10px] font-medium text-zinc-400 tabular-nums"
                     >
-                      {/* Top-left corner */}
-                      <div />
-                      {/* Column headers */}
-                      {Array.from({ length: deckDimensions.cols }, (_, c) => (
-                        <div
-                          key={`col-hdr-${c}`}
-                          className="flex items-center justify-center font-mono text-[10px] font-medium text-slate-400"
-                        >
-                          C{c}
-                        </div>
-                      ))}
+                      C{c + 1}
+                    </div>
+                  ))}
 
-                      {/* Row labels */}
-                      {Array.from({ length: deckDimensions.rows }, (_, r) => (
-                        <div
-                          key={`row-hdr-${r}`}
-                          style={{ gridColumn: 1, gridRow: r + 2 }}
-                          className="flex items-center justify-center font-mono text-[10px] font-medium text-slate-400"
-                        >
-                          R{r}
-                        </div>
-                      ))}
+                  {Array.from({ length: deckDimensions.rows }, (_, r) => (
+                    <div
+                      key={`row-hdr-${r}`}
+                      style={{ gridColumn: 1, gridRow: r + 2 }}
+                      className="flex items-center justify-center text-[10px] font-medium text-zinc-400 tabular-nums"
+                    >
+                      R{r + 1}
+                    </div>
+                  ))}
 
-                      {/* Render placed anchors & empty slots */}
-                      {Array.from({ length: deckDimensions.rows }, (_, r) =>
-                        Array.from({ length: deckDimensions.cols }, (_, c) => {
-                          const slotKey = `${activeDeck}:${r}:${c}`;
-                          const entry = slotLookup.get(`${r}:${c}`);
+                  {Array.from({ length: deckDimensions.rows }, (_, r) =>
+                    Array.from({ length: deckDimensions.cols }, (_, c) => {
+                      const slotKey = `${activeDeck}:${r}:${c}`;
+                      const entry = slotLookup.get(`${r}:${c}`);
 
-                          // Non-anchor covered cells are skipped in CSS grid because the anchor spans them!
-                          if (entry && !entry.isAnchor) {
-                            return null;
+                      if (entry && !entry.isAnchor) {
+                        return null;
+                      }
+
+                      const cell = entry?.cell ?? {
+                        seat_code: null,
+                        deck: activeDeck,
+                        row: r,
+                        col: c,
+                        row_span: 1,
+                        col_span: 1,
+                        type: 'EMPTY' as const,
+                        is_window: false,
+                        adjacent_seat_code: null,
+                        gender_quota: null,
+                      };
+
+                      const isBookable = isBookableCellType(cell.type);
+                      const isSelected =
+                        selectedCoord?.deck === activeDeck &&
+                        selectedCoord.row === cell.row &&
+                        selectedCoord.col === cell.col;
+                      const isAdjacentPartner =
+                        Boolean(selectedCell) &&
+                        selectedCell?.deck === activeDeck &&
+                        isBookable &&
+                        ((selectedCell?.adjacent_seat_code &&
+                          selectedCell.adjacent_seat_code === cell.seat_code) ||
+                          (cell.adjacent_seat_code &&
+                            cell.adjacent_seat_code === selectedCell?.seat_code));
+                      const isOutOfBounds = hoverOutOfBounds === slotKey;
+
+                      return (
+                        <button
+                          key={slotKey}
+                          type="button"
+                          style={{
+                            gridColumn: `${c + 2} / span ${cell.col_span}`,
+                            gridRow: `${r + 2} / span ${cell.row_span}`,
+                          }}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.preventDefault();
+                            isPaintingRef.current = true;
+                            strokeCoveredRef.current.clear();
+                            applyPaintAtSlot(r, c, true);
+                          }}
+                          onPointerEnter={() => {
+                            if (isPaintingRef.current) {
+                              applyPaintAtSlot(r, c, false);
+                            }
+                          }}
+                          onClick={(e) => {
+                            if (e.detail === 0) {
+                              applyPaintAtSlot(r, c, true);
+                            }
+                          }}
+                          aria-label={
+                            isBookable
+                              ? `Row ${r + 1} Col ${c + 1}: ${cell.type} ${cell.seat_code ?? ''}${cell.is_window ? ', window' : ''}${cell.adjacent_seat_code ? `, paired with ${cell.adjacent_seat_code}` : ''}`
+                              : `Row ${r + 1} Col ${c + 1}: ${cell.type}`
                           }
-
-                          const cell = entry?.cell ?? {
-                            seat_code: null,
-                            deck: activeDeck,
-                            row: r,
-                            col: c,
-                            row_span: 1,
-                            col_span: 1,
-                            type: 'EMPTY' as const,
-                            is_window: false,
-                            adjacent_seat_code: null,
-                            gender_quota: null,
-                          };
-
-                          const isBookable = isBookableCellType(cell.type);
-                          const isSelected =
-                            selectedCoord?.deck === activeDeck &&
-                            selectedCoord.row === cell.row &&
-                            selectedCoord.col === cell.col;
-                          const isAdjacentPartner =
-                            Boolean(selectedCell) &&
-                            selectedCell?.deck === activeDeck &&
-                            isBookable &&
-                            ((selectedCell?.adjacent_seat_code &&
-                              selectedCell.adjacent_seat_code === cell.seat_code) ||
-                              (cell.adjacent_seat_code &&
-                                cell.adjacent_seat_code === selectedCell?.seat_code));
-                          const isOutOfBounds = hoverOutOfBounds === slotKey;
-
-                          return (
-                            <button
-                              key={slotKey}
-                              type="button"
-                              style={{
-                                gridColumn: `${c + 2} / span ${cell.col_span}`,
-                                gridRow: `${r + 2} / span ${cell.row_span}`,
-                              }}
-                              onPointerDown={(e) => {
-                                if (e.button !== 0) return;
-                                e.preventDefault();
-                                isPaintingRef.current = true;
-                                strokeCoveredRef.current.clear();
-                                applyPaintAtSlot(r, c, true);
-                              }}
-                              onPointerEnter={() => {
-                                if (isPaintingRef.current) {
-                                  applyPaintAtSlot(r, c, false);
-                                }
-                              }}
-                              onClick={(e) => {
-                                // Keyboard activation (Enter / Space sends detail === 0)
-                                if (e.detail === 0) {
-                                  applyPaintAtSlot(r, c, true);
-                                }
-                              }}
-                              aria-label={
-                                isBookable
-                                  ? `Row ${r} Col ${c}: ${cell.type} ${cell.seat_code ?? ''}${cell.is_window ? ', window' : ''}${cell.adjacent_seat_code ? `, adjacent ${cell.adjacent_seat_code}` : ''}`
-                                  : `Row ${r} Col ${c}: ${cell.type}`
-                              }
-                              className={cn(
-                                'relative flex flex-col items-center justify-center rounded-md border text-xs transition-all focus-visible:outline-2 focus-visible:outline-slate-900',
-                                cell.type === 'EMPTY' &&
-                                  'border-dashed border-slate-200 bg-white/50 text-slate-300 hover:border-slate-400 hover:bg-white',
-                                cell.type === 'AISLE' &&
-                                  'border-dotted border-slate-300 bg-slate-100/80 text-[9px] font-medium tracking-wider text-slate-400',
-                                cell.type === 'SEATER' &&
-                                  'border-slate-300 bg-white text-slate-900 shadow-2xs hover:border-slate-500',
-                                cell.type === 'SLEEPER' &&
-                                  'border-slate-400 bg-white text-slate-900 shadow-2xs hover:border-slate-700',
-                                isSelected && 'ring-2 ring-slate-900 ring-offset-1 border-slate-900',
-                                isAdjacentPartner &&
-                                  'ring-2 ring-rose-500 ring-offset-1 border-rose-500 bg-rose-50/40',
-                                isOutOfBounds && 'border-red-500 bg-red-50',
+                          className={cn(
+                            'relative flex cursor-pointer flex-col items-center justify-center rounded-lg border text-xs transition-all focus-visible:outline-2 focus-visible:outline-zinc-950',
+                            cell.type === 'EMPTY' &&
+                              'border-dashed border-zinc-200 bg-white/50 text-zinc-300 hover:border-zinc-300 hover:bg-white',
+                            cell.type === 'AISLE' &&
+                              'border-transparent bg-zinc-100/70 text-[9px] font-medium text-zinc-400',
+                            cell.type === 'SEATER' &&
+                              'border-zinc-200 bg-white text-zinc-950 shadow-2xs hover:border-zinc-400',
+                            cell.type === 'SLEEPER' &&
+                              'border-zinc-300 bg-white text-zinc-950 shadow-2xs hover:border-zinc-500',
+                            isSelected &&
+                              'ring-2 ring-zinc-950 ring-offset-1 border-zinc-950',
+                            isAdjacentPartner &&
+                              'ring-2 ring-rose-400 ring-offset-1 border-rose-400 bg-rose-50/40',
+                            isOutOfBounds && 'border-red-400 bg-red-50',
+                          )}
+                        >
+                          {cell.type === 'EMPTY' && (
+                            <span aria-hidden="true" className="text-[10px]">
+                              ·
+                            </span>
+                          )}
+                          {cell.type === 'AISLE' && (
+                            <span aria-hidden="true">Aisle</span>
+                          )}
+                          {isBookable && (
+                            <>
+                              {cell.type === 'SLEEPER' && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute top-1 inset-x-2 h-1 rounded-full bg-zinc-200"
+                                />
                               )}
-                            >
-                              {cell.type === 'EMPTY' && (
-                                <span aria-hidden="true" className="text-[10px]">
-                                  ·
-                                </span>
-                              )}
-                              {cell.type === 'AISLE' && (
-                                <span aria-hidden="true" className="uppercase">
-                                  Aisle
-                                </span>
-                              )}
-                              {isBookable && (
-                                <>
-                                  {cell.type === 'SLEEPER' && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="absolute top-1 inset-x-2 h-1 rounded-full bg-slate-200"
-                                    />
-                                  )}
-                                  <span className="font-mono text-xs font-bold leading-none text-slate-900">
-                                    {cell.seat_code}
+                              <span className="text-xs font-semibold leading-none text-zinc-950 tabular-nums">
+                                {cell.seat_code}
+                              </span>
+                              <div className="mt-1 flex items-center gap-1 text-[9px] leading-none text-zinc-400">
+                                <span>{cell.type === 'SLEEPER' ? 'Bed' : 'Seat'}</span>
+                                {cell.is_window && (
+                                  <span className="font-semibold text-zinc-600">· W</span>
+                                )}
+                                {cell.adjacent_seat_code && (
+                                  <span className="text-zinc-500 tabular-nums">
+                                    ↔{cell.adjacent_seat_code}
                                   </span>
-                                  <div className="mt-1 flex items-center gap-1 text-[9px] leading-none text-slate-500">
-                                    <span>{cell.type === 'SLEEPER' ? 'SL' : 'ST'}</span>
-                                    {cell.is_window && (
-                                      <span className="rounded bg-slate-100 px-1 py-0.5 font-semibold text-slate-700">
-                                        W
-                                      </span>
-                                    )}
-                                    {cell.adjacent_seat_code && (
-                                      <span className="font-mono text-slate-500">
-                                        ↔{cell.adjacent_seat_code}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {cell.gender_quota && (
-                                    <span
-                                      className={cn(
-                                        'absolute top-0.5 right-0.5 rounded px-1 text-[9px] font-bold',
-                                        cell.gender_quota === 'FEMALE_ONLY'
-                                          ? 'bg-rose-100 text-rose-800'
-                                          : 'bg-sky-100 text-sky-800',
-                                      )}
-                                    >
-                                      {cell.gender_quota === 'FEMALE_ONLY' ? 'F' : 'M'}
-                                    </span>
+                                )}
+                              </div>
+                              {cell.gender_quota && (
+                                <span
+                                  className={cn(
+                                    'absolute top-0.5 right-0.5 rounded px-1 text-[9px] font-semibold',
+                                    cell.gender_quota === 'FEMALE_ONLY'
+                                      ? 'bg-rose-50 text-rose-700'
+                                      : 'bg-sky-50 text-sky-700',
                                   )}
-                                </>
+                                >
+                                  {cell.gender_quota === 'FEMALE_ONLY' ? 'F' : 'M'}
+                                </span>
                               )}
-                            </button>
-                          );
-                        }),
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bus Rear Footer & Summary */}
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5 text-[11px] text-slate-600">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span>
-                        Total: <strong className="font-mono text-slate-900">{summary.totalSeats}</strong>
-                      </span>
-                      <span>
-                        Seaters: <strong className="font-mono text-slate-900">{summary.seaterCount}</strong>
-                      </span>
-                      <span>
-                        Sleepers: <strong className="font-mono text-slate-900">{summary.sleeperCount}</strong>
-                      </span>
-                      <span>
-                        Decks: <strong className="font-mono text-slate-900">{summary.decks}</strong>
-                      </span>
-                      <span>
-                        Adjacency Linked:{' '}
-                        <strong className="font-mono text-slate-900">
-                          {summary.pairedSeatsCount}
-                        </strong>
-                      </span>
-                    </div>
-                    <span className="font-mono text-[10px] uppercase text-slate-400">
-                      REAR
-                    </span>
-                  </div>
+                            </>
+                          )}
+                        </button>
+                      );
+                    }),
+                  )}
                 </div>
               </div>
-            </CardContent>
-          </Card>
-        </div>
 
-        {/* Right: Seat Inspector & Validation Checklist */}
-        <div className="space-y-4">
-          <Card className="border-slate-200 bg-white">
-            <CardHeader className="px-4 py-3">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Seat Inspector &amp; Adjacency
-              </CardTitle>
-              <CardDescription>
-                Override seat code, window flag, or adjacent partner
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3.5 p-4">
-              {selectedCell && isBookableCellType(selectedCell.type) ? (
-                <>
-                  <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                    <div>
-                      <span className="font-mono font-bold text-slate-900">
-                        {selectedCell.seat_code}
-                      </span>
-                      <span className="ml-2 text-slate-500">
-                        {selectedCell.deck} · R{selectedCell.row} C{selectedCell.col} (
-                        {selectedCell.row_span}×{selectedCell.col_span})
-                      </span>
-                    </div>
-                    <Badge variant="outline">{selectedCell.type}</Badge>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label htmlFor={seatCodeInputId}>Seat Code Override</Label>
-                    <Input
-                      id={seatCodeInputId}
-                      value={selectedCell.seat_code ?? ''}
-                      maxLength={16}
-                      onChange={(e) => {
-                        const raw = e.target.value.toUpperCase();
-                        updateSelectedCell(
-                          (c) => ({
-                            ...c,
-                            seat_code: raw.length > 0 ? raw : c.seat_code,
-                          }),
-                          { markManualCode: true },
-                        );
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label htmlFor={adjSelectId}>
-                      Adjacent Seat Code (Ladies Rule)
-                    </Label>
-                    <Select
-                      id={adjSelectId}
-                      value={selectedCell.adjacent_seat_code ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value || null;
-                        updateSelectedCell(
-                          (c) => ({ ...c, adjacent_seat_code: val }),
-                          { markManualAdjacency: true },
-                        );
-                      }}
-                    >
-                      <option value="">None (Solo / Across Aisle)</option>
-                      {sameDeckOtherBookableSeats.map((other) => (
-                        <option key={other.seat_code} value={other.seat_code ?? ''}>
-                          {other.seat_code} (R{other.row}, C{other.col})
-                        </option>
-                      ))}
-                    </Select>
-                    <p className="text-[11px] text-slate-500">
-                      Side-by-side seats auto-link when painted. Highlighted in rose on
-                      the grid.
-                    </p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label htmlFor={quotaSelectId}>Static Gender Quota</Label>
-                    <Select
-                      id={quotaSelectId}
-                      value={selectedCell.gender_quota ?? ''}
-                      onChange={(e) => {
-                        const val = (e.target.value || null) as SeatGenderQuota | null;
-                        updateSelectedCell((c) => ({ ...c, gender_quota: val }));
-                      }}
-                    >
-                      <option value="">Dynamic (Ladies Adjacency Only)</option>
-                      <option value="FEMALE_ONLY">Static FEMALE_ONLY</option>
-                      <option value="MALE_ONLY">Static MALE_ONLY</option>
-                    </Select>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <input
-                      id={windowCheckId}
-                      type="checkbox"
-                      checked={selectedCell.is_window}
-                      onChange={(e) =>
-                        updateSelectedCell((c) => ({
-                          ...c,
-                          is_window: e.target.checked,
-                        }))
-                      }
-                      className="size-4 rounded border-slate-300 accent-slate-900"
-                    />
-                    <Label htmlFor={windowCheckId}>Window Seat (W)</Label>
-                  </div>
-
-                  <div className="border-t border-slate-100 pt-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full text-red-700 hover:bg-red-50 hover:text-red-800"
-                      onClick={() => {
-                        const res = paintCellOnGrid({
-                          cells: grid,
-                          deck: selectedCell.deck,
-                          row: selectedCell.row,
-                          col: selectedCell.col,
-                          tool: 'EMPTY',
-                          deckRows: deckDimensions.rows,
-                          deckCols: deckDimensions.cols,
-                          manualAdjacencySeatCodes: manualAdjacencyCodes,
-                        });
-                        setGrid(res.cells);
-                        setSelectedCoord(null);
-                      }}
-                    >
-                      <Eraser className="size-3.5" aria-hidden="true" />
-                      Clear Selected Seat
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <div className="space-y-2.5 text-xs text-slate-600">
-                  <p>
-                    Click or drag on the 2D deck canvas to paint{' '}
-                    <strong className="text-slate-900">Seaters</strong>,{' '}
-                    <strong className="text-slate-900">2-cell Sleepers</strong>,{' '}
-                    <strong className="text-slate-900">Aisles</strong>, or{' '}
-                    <strong className="text-slate-900">Empty</strong> slots.
-                  </p>
-                  <p>
-                    Click any existing seat with the{' '}
-                    <strong className="text-slate-900">Select</strong> tool (or tap a
-                    seat of the active tool) to inspect and override its code or
-                    adjacency partner.
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Zod Validation Status Card */}
-          <Card className="border-slate-200 bg-white">
-            <CardHeader className="px-4 py-3">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                Schema Validation
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-4 text-xs">
-              {validationIssues.length === 0 ? (
-                <div className="flex items-center gap-2 text-emerald-800">
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200/70 pt-3 text-xs text-zinc-500 tabular-nums">
+                <div className="flex flex-wrap items-center gap-4">
                   <span>
-                    Valid coach layout ({summary.totalSeats} seats across {summary.decks}{' '}
-                    deck{summary.decks === 2 ? 's' : ''}). Ready to save.
+                    Total <strong className="text-zinc-950">{summary.totalSeats}</strong>
+                  </span>
+                  <span>
+                    Seaters <strong className="text-zinc-950">{summary.seaterCount}</strong>
+                  </span>
+                  <span>
+                    Sleepers <strong className="text-zinc-950">{summary.sleeperCount}</strong>
+                  </span>
+                  <span>
+                    Paired <strong className="text-zinc-950">{summary.pairedSeatsCount}</strong>
                   </span>
                 </div>
-              ) : (
-                <ul className="space-y-1.5 text-red-700">
-                  {validationIssues.slice(0, 5).map((issue, idx) => (
-                    <li key={`${issue}-${idx}`} className="flex items-start gap-1.5">
-                      <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                      <span>{issue}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                <span className="text-[11px] text-zinc-400">Rear</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Right: Clean Inspector Panel */}
+        <aside className={cn(SURFACE_CARD_CLASS, 'flex flex-col justify-between p-6')}>
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+                Seat Inspector
+              </h2>
+              <p className="mt-0.5 text-xs text-zinc-500">
+                {selectedCell && isBookableCellType(selectedCell.type)
+                  ? `${selectedCell.deck === 'LOWER' ? 'Lower' : 'Upper'} Deck · Seat ${selectedCell.seat_code}`
+                  : 'Click a seat on the grid to inspect or edit it.'}
+              </p>
+            </div>
+
+            {selectedCell && isBookableCellType(selectedCell.type) ? (
+              <div className="space-y-4 border-t border-zinc-100 pt-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor={seatCodeInputId}>Seat Number</Label>
+                  <Input
+                    id={seatCodeInputId}
+                    value={selectedCell.seat_code ?? ''}
+                    maxLength={16}
+                    onChange={(e) => {
+                      const raw = e.target.value.toUpperCase();
+                      updateSelectedCell(
+                        (c) => ({
+                          ...c,
+                          seat_code: raw.length > 0 ? raw : c.seat_code,
+                        }),
+                        { markManualCode: true },
+                      );
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={adjSelectId}>Side-by-Side Pair (Ladies Safety)</Label>
+                  <Select
+                    id={adjSelectId}
+                    value={selectedCell.adjacent_seat_code ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value || null;
+                      updateSelectedCell(
+                        (c) => ({ ...c, adjacent_seat_code: val }),
+                        { markManualAdjacency: true },
+                      );
+                    }}
+                  >
+                    <option value="">None (Solo seat)</option>
+                    {sameDeckOtherBookableSeats.map((other) => (
+                      <option key={other.seat_code} value={other.seat_code ?? ''}>
+                        {other.seat_code} (R{other.row + 1}, C{other.col + 1})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor={quotaSelectId}>Passenger Rule</Label>
+                  <Select
+                    id={quotaSelectId}
+                    value={selectedCell.gender_quota ?? ''}
+                    onChange={(e) => {
+                      const val = (e.target.value || null) as SeatGenderQuota | null;
+                      updateSelectedCell((c) => ({ ...c, gender_quota: val }));
+                    }}
+                  >
+                    <option value="">Standard (Ladies safety rule)</option>
+                    <option value="FEMALE_ONLY">Women Only</option>
+                    <option value="MALE_ONLY">Men Only</option>
+                  </Select>
+                </div>
+
+                <label
+                  htmlFor={windowCheckId}
+                  className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-zinc-700"
+                >
+                  <input
+                    id={windowCheckId}
+                    type="checkbox"
+                    checked={selectedCell.is_window}
+                    onChange={(e) =>
+                      updateSelectedCell((c) => ({
+                        ...c,
+                        is_window: e.target.checked,
+                      }))
+                    }
+                    className="size-4 rounded border-zinc-300 accent-zinc-950"
+                  />
+                  <span>Window Seat</span>
+                </label>
+
+                <div className="border-t border-zinc-100 pt-4">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="w-full text-red-600 hover:bg-red-50 hover:text-red-700"
+                    onClick={() => {
+                      const res = paintCellOnGrid({
+                        cells: grid,
+                        deck: selectedCell.deck,
+                        row: selectedCell.row,
+                        col: selectedCell.col,
+                        tool: 'EMPTY',
+                        deckRows: deckDimensions.rows,
+                        deckCols: deckDimensions.cols,
+                        manualAdjacencySeatCodes: manualAdjacencyCodes,
+                      });
+                      setGrid(res.cells);
+                      setSelectedCoord(null);
+                    }}
+                  >
+                    <Eraser className="size-3.5" aria-hidden="true" />
+                    Remove Seat
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 border-t border-zinc-100 pt-4 text-xs leading-relaxed text-zinc-500">
+                <p>
+                  Click or drag on the deck to place seats, sleepers, or aisles. Side-by-side
+                  seats link automatically for women&apos;s safety rules.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 border-t border-zinc-100 pt-4 text-xs">
+            {validationIssues.length === 0 ? (
+              <div className="flex items-center gap-2 text-emerald-700">
+                <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Ready to save · {summary.totalSeats} seats ({summary.decks} deck
+                  {summary.decks === 2 ? 's' : ''})
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 text-red-600">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{validationIssues[0]}</span>
+              </div>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

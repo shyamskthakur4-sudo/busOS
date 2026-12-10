@@ -18,24 +18,23 @@ export function AgentPortalGuardCard({
 }) {
   if (session.status === 'no_agents') {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Wallet className="size-4 text-slate-900" aria-hidden="true" />
-            No Active B2B Agents Provisioned
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Wallet className="size-4 text-zinc-950" aria-hidden="true" />
+            No Active Agents Found
           </CardTitle>
           <CardDescription>
-            Operator <strong>{session.tenant.operator.name}</strong> has no active{' '}
-            <code className="font-mono">AGENT</code> accounts yet. Create an agent account
-            with a credit limit and commission rate to use the B2B Agent Portal.
+            {session.tenant.operator.name} has no active agent accounts yet. Add an
+            agent in the dashboard to start issuing bookings.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
+        <CardContent className="flex flex-wrap gap-2 pt-0">
           <Button asChild size="sm">
-            <Link href="/dashboard/agents">Provision B2B Agent →</Link>
+            <Link href="/dashboard/agents">Add Agent →</Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/dashboard/trips">← Back to Operations</Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/dashboard/trips">Back to Trips</Link>
           </Button>
         </CardContent>
       </Card>
@@ -44,15 +43,15 @@ export function AgentPortalGuardCard({
 
   if (session.status === 'forbidden') {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ShieldAlert className="size-4 text-red-700" aria-hidden="true" />
-            B2B Agent Access Restricted
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ShieldAlert className="size-4 text-red-600" aria-hidden="true" />
+            Access Restricted
           </CardTitle>
           <CardDescription>{session.reason}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="pt-0">
           <Button asChild variant="outline" size="sm">
             <Link href="/">← Home</Link>
           </Button>

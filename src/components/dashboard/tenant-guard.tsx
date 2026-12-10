@@ -51,16 +51,15 @@ export function TenantSetupCard({
     }
 
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building2 className="size-4 text-slate-900" aria-hidden="true" />
-            Initialize First Operator Tenant
+      <Card className="mx-auto max-w-lg">
+        <CardHeader className="border-b border-zinc-100">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Building2 className="size-4 text-zinc-950" aria-hidden="true" />
+            Set Up Your Bus Operator Account
           </CardTitle>
           <CardDescription>
-            PostgreSQL is connected, and no operator tenants exist yet. Create a real
-            tenant record in the <code className="font-mono">operators</code> table to
-            begin configuring coach layouts, routes, and fares.
+            Create your company profile to start configuring coach layouts, routes, and
+            schedules.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -86,7 +85,7 @@ export function TenantSetupCard({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={slugId}>Unique Slug</Label>
+              <Label htmlFor={slugId}>Booking Link Handle</Label>
               <Input
                 id={slugId}
                 value={slug}
@@ -110,15 +109,17 @@ export function TenantSetupCard({
             {error && (
               <p
                 role="alert"
-                className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700"
               >
                 {error}
               </p>
             )}
 
-            <Button type="submit" disabled={isPending} className="w-full">
-              {isPending ? 'Creating Operator Tenant...' : 'Create Operator & Continue'}
-            </Button>
+            <div className="flex justify-end">
+              <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
+                {isPending ? 'Creating Operator...' : 'Create Operator & Continue'}
+              </Button>
+            </div>
           </form>
         </CardContent>
       </Card>
@@ -126,49 +127,36 @@ export function TenantSetupCard({
   }
 
   return (
-    <Card className="mx-auto max-w-xl border-slate-200 bg-white">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Database className="size-4 text-slate-900" aria-hidden="true" />
+    <Card className="mx-auto max-w-xl">
+      <CardHeader className="border-b border-zinc-100">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Database className="size-4 text-zinc-950" aria-hidden="true" />
           {session.status === 'db_unconfigured'
-            ? 'PostgreSQL Connection Not Configured'
+            ? 'Database Connection Required'
             : session.status === 'unauthenticated'
-              ? 'Operator Authentication Required'
+              ? 'Sign-In Required'
               : 'Database Connection Error'}
         </CardTitle>
         <CardDescription>
-          BusOS Phase 2 enforces live PostgreSQL persistence and tenant Row-Level Security
-          (no mock data).
+          Connect a live PostgreSQL database to manage fleet layouts, routes, and
+          reservations.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 text-xs text-slate-600">
+      <CardContent className="space-y-3 text-xs text-zinc-600">
         {session.status === 'db_unconfigured' && (
-          <>
-            <p>
-              Set <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-900">DATABASE_URL</code>{' '}
-              in <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-900">.env.local</code>{' '}
-              pointing to a PostgreSQL database initialized with{' '}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-900">
-                supabase/migrations/0001_initial_schema.sql
-              </code>
-              .
-            </p>
-            <p className="text-slate-500">
-              See <code className="font-mono">.env.example</code> and{' '}
-              <code className="font-mono">HANDOFF.md</code> for role and RLS setup.
-            </p>
-          </>
+          <p>
+            Configure <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-zinc-950">DATABASE_URL</code>{' '}
+            in <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-zinc-950">.env.local</code>{' '}
+            and run the database migrations in <code className="font-mono">HANDOFF.md</code>.
+          </p>
         )}
         {session.status === 'db_error' && (
-          <p className="rounded border border-red-200 bg-red-50 px-3 py-2 font-mono text-red-800">
+          <p className="rounded-lg bg-red-50 px-3 py-2 font-mono text-red-700">
             {session.errorMessage}
           </p>
         )}
         {session.status === 'unauthenticated' && (
-          <p>
-            Sign in with an operator user account containing a valid{' '}
-            <code className="font-mono">operator_id</code> claim in Supabase Auth.
-          </p>
+          <p>Sign in with your operator account credentials to access this workspace.</p>
         )}
       </CardContent>
     </Card>

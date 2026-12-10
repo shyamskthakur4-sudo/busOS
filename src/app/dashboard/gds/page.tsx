@@ -19,13 +19,12 @@ async function GdsDashboardContent() {
 
   if (!isOperatorManagerRole(session.userRole)) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
           <CardTitle>Access Restricted</CardTitle>
           <CardDescription>
-            GDS API key provisioning and developer settings are restricted to{' '}
-            <code className="font-mono">OPERATOR_ADMIN</code> and{' '}
-            <code className="font-mono">BRANCH_MANAGER</code> accounts.
+            Distribution settings and API key management are limited to operator administrators and
+            branch managers.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -54,10 +53,10 @@ export default function DashboardGdsPage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-8 w-72 animate-pulse rounded bg-slate-200" />
-          <div className="h-32 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="h-9 w-56 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="h-32 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="h-80 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

@@ -93,11 +93,11 @@ export default function AgentBookPage({
   return (
     <Suspense
       fallback={
-        <div className="space-y-4">
-          <div className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="grid gap-4 lg:grid-cols-12">
-            <div className="h-96 animate-pulse rounded-lg border border-slate-200 bg-white lg:col-span-8" />
-            <div className="h-96 animate-pulse rounded-lg border border-slate-200 bg-white lg:col-span-4" />
+        <div className="space-y-6">
+          <div className="h-14 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="h-96 animate-pulse rounded-xl border border-black/[0.06] bg-white lg:col-span-8" />
+            <div className="h-96 animate-pulse rounded-xl border border-black/[0.06] bg-white lg:col-span-4" />
           </div>
         </div>
       }

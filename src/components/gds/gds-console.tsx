@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
-  Globe,
   KeyRound,
   Plus,
   RefreshCw,
@@ -29,16 +28,14 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { GdsApiKeyRecord } from '@/lib/services/gds';
+import {
+  formatDisplayTimestamp,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+} from '@/lib/ui-format';
 import { cn } from '@/lib/utils';
 
 interface GdsConsoleProps {
@@ -110,12 +107,12 @@ function CopySnippetButton({
         onClick={() => void handleCopy()}
         aria-label={label}
         className={cn(
-          'inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900',
+          'inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-2.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-950',
           className,
         )}
       >
         {status === 'copied' ? (
-          <Check className="size-3.5 text-emerald-700" aria-hidden="true" />
+          <Check className="size-3.5 text-emerald-600" aria-hidden="true" />
         ) : (
           <Copy className="size-3.5" aria-hidden="true" />
         )}
@@ -139,6 +136,7 @@ export function GdsConsole({
 
   const [activeTab, setActiveTab] = useState<'keys' | 'docs'>('keys');
   const [newKeyName, setNewKeyName] = useState('');
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -156,6 +154,7 @@ export function GdsConsole({
     () => 'http://localhost:3000',
   );
 
+  const createDialogRef = useRef<HTMLDialogElement>(null);
   const secretDialogRef = useRef<HTMLDialogElement>(null);
   const keyNameInputId = useId();
   const keysTabId = useId();
@@ -163,23 +162,35 @@ export function GdsConsole({
   const keysPanelId = useId();
   const docsPanelId = useId();
   const secretTitleId = useId();
+  const createTitleId = useId();
+
+  useLayoutEffect(() => {
+    const dlg = createDialogRef.current;
+    if (!dlg) return;
+    if (createDialogOpen) {
+      if (!dlg.open) dlg.showModal();
+    } else if (dlg.open) {
+      dlg.close();
+    }
+  }, [createDialogOpen]);
 
   useLayoutEffect(() => {
     const dlg = secretDialogRef.current;
     if (!dlg) return;
     if (revealedSecret) {
-      if (!dlg.open) {
-        dlg.showModal();
-      }
+      if (!dlg.open) dlg.showModal();
     } else if (dlg.open) {
       dlg.close();
     }
   }, [revealedSecret]);
 
   useLayoutEffect(() => {
-    const dlg = secretDialogRef.current;
+    const createDlg = createDialogRef.current;
+    const secretDlg = secretDialogRef.current;
     return () => {
-      dlg?.close();
+      createDlg?.close();
+      secretDlg?.close();
+      setCreateDialogOpen(false);
       setFeedback(null);
     };
   }, [operatorId]);
@@ -193,7 +204,7 @@ export function GdsConsole({
         error?: string;
       };
       if (!res.ok) {
-        throw new Error(data.error ?? 'Failed to load GDS API keys');
+        throw new Error(data.error ?? 'Failed to load API keys');
       }
       return data.keys ?? [];
     },
@@ -215,7 +226,7 @@ export function GdsConsole({
         error?: string;
       };
       if (!res.ok || !data.key || !data.plaintextKey) {
-        throw new Error(data.error ?? 'Failed to generate GDS API key');
+        throw new Error(data.error ?? 'Failed to create API key');
       }
       return { key: data.key, plaintextKey: data.plaintextKey };
     },
@@ -224,17 +235,18 @@ export function GdsConsole({
     },
     onSuccess: async (result) => {
       setNewKeyName('');
+      setCreateDialogOpen(false);
       setRevealedSecret(result);
       setFeedback({
         type: 'success',
-        message: `Generated API key "${result.key.name}" (${result.key.keyPrefix}...). Copy it now from the modal.`,
+        message: `Created API key "${result.key.name}". Save it from the popup now.`,
       });
       await queryClient.invalidateQueries({ queryKey: ['gds-keys', operatorId] });
     },
     onError: (err) => {
       setFeedback({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to generate API key',
+        message: err instanceof Error ? err.message : 'Unable to create API key',
       });
     },
   });
@@ -259,7 +271,7 @@ export function GdsConsole({
     onSuccess: async (key) => {
       setFeedback({
         type: 'success',
-        message: `Revoked API key "${key.name}" (${key.keyPrefix}...). Subsequent requests with this key will return 401 Unauthorized.`,
+        message: `Revoked API key "${key.name}".`,
       });
       await queryClient.invalidateQueries({ queryKey: ['gds-keys', operatorId] });
     },
@@ -271,14 +283,7 @@ export function GdsConsole({
     },
   });
 
-  const handleCloseSecretModal = useCallback(() => {
-    setRevealedSecret(null);
-  }, []);
-
   const keys = keysQuery.data ?? [];
-  const activeKeysCount = keys.filter((k) => k.isActive).length;
-  const revokedKeysCount = keys.filter((k) => !k.isActive).length;
-
   const storefrontPath = `/book/${operatorSlug}`;
   const ticketPath = `/book/${operatorSlug}/ticket`;
   const liveStorefrontUrl = `${originUrl}${storefrontPath}`;
@@ -290,32 +295,29 @@ export function GdsConsole({
     () => [
       {
         id: 'search-trips',
-        title: '1. Search Scheduled Trips by City & Date',
+        title: '1. Search Trips',
         method: 'GET',
         endpoint: '/api/v1/gds/trips?from=<city>&to=<city>&date=<YYYY-MM-DD>',
-        description:
-          'Returns active route trips matching the corridor, segment stops, base/GST fares, and live segment-aware seat counts.',
+        description: 'Returns matching departures with stops, fares, and available seats.',
         command: `curl -s "${originUrl}/api/v1/gds/trips?from=Bengaluru&to=Hyderabad&date=2026-12-09" \\
   -H "x-api-key: YOUR_GDS_API_KEY"`,
       },
       {
         id: 'trip-availability',
-        title: '2. Inspect Segment Seat Map & Ladies-Only Flags',
+        title: '2. Seat Availability',
         method: 'GET',
         endpoint:
           '/api/v1/gds/trips/[tripId]/availability?from_stop_index=0&to_stop_index=2',
-        description:
-          'Computes live occupancy over [from_stop_index, to_stop_index) with explicit ladies_only / male_only flags and per-seat GST fares.',
+        description: 'Returns live seat map, gender restrictions, and per-seat fares.',
         command: `curl -s "${originUrl}/api/v1/gds/trips/<TRIP_ID>/availability?from_stop_index=0&to_stop_index=2" \\
   -H "x-api-key: YOUR_GDS_API_KEY"`,
       },
       {
         id: 'acquire-locks',
-        title: '3. Acquire 5-Minute TTL Seat Locks (Idempotent)',
+        title: '3. Hold Seats (5-Min TTL)',
         method: 'POST',
         endpoint: '/api/v1/gds/trips/[tripId]/locks',
-        description:
-          'Serializes on trips FOR UPDATE and acquires a 300-second seat hold. Requires Idempotency-Key header.',
+        description: 'Places a 5-minute seat hold. Requires Idempotency-Key header.',
         command: `curl -s -X POST "${originUrl}/api/v1/gds/trips/<TRIP_ID>/locks" \\
   -H "Content-Type: application/json" \\
   -H "x-api-key: YOUR_GDS_API_KEY" \\
@@ -329,11 +331,10 @@ export function GdsConsole({
       },
       {
         id: 'confirm-booking',
-        title: '4. Confirm GDS Booking & Issue PNR (Idempotent)',
+        title: '4. Confirm Booking',
         method: 'POST',
         endpoint: '/api/v1/gds/bookings',
-        description:
-          'Confirms booking (channel = GDS_API), consumes locks, posts double-entry ledger entries, and returns PNR + fare breakdown.',
+        description: 'Confirms held seats and returns a PNR and fare breakdown.',
         command: `curl -s -X POST "${originUrl}/api/v1/gds/bookings" \\
   -H "Content-Type: application/json" \\
   -H "x-api-key: YOUR_GDS_API_KEY" \\
@@ -359,11 +360,10 @@ export function GdsConsole({
       },
       {
         id: 'cancel-booking',
-        title: '5. Cancel Booking by PNR & Post CREDIT Refund (Idempotent)',
+        title: '5. Cancel Booking',
         method: 'POST',
         endpoint: '/api/v1/gds/bookings/[pnr]/cancel',
-        description:
-          'Atomically cancels full booking (or subset of seat_codes), heals Ladies adjacency, and writes a CREDIT refund entry.',
+        description: 'Cancels full or partial seats by PNR and issues a refund.',
         command: `curl -s -X POST "${originUrl}/api/v1/gds/bookings/<PNR>/cancel" \\
   -H "Content-Type: application/json" \\
   -H "x-api-key: YOUR_GDS_API_KEY" \\
@@ -377,27 +377,22 @@ export function GdsConsole({
   );
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Page Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-              GDS API Console &amp; D2C Storefront
-            </h1>
-            <Badge variant="available">v1 Live</Badge>
-          </div>
-          <p className="text-xs text-slate-600">
-            Manage SHA-256 partner API keys, idempotent reservation endpoints, and{' '}
-            <strong className="text-slate-900">{operatorName}</strong>&apos;s white-label consumer
-            booking site.
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+            GDS &amp; Storefront
+          </h1>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Direct booking website and distribution partner API keys for {operatorName}.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={() => void keysQuery.refetch()}
             disabled={keysQuery.isFetching}
@@ -408,61 +403,58 @@ export function GdsConsole({
             />
             Refresh
           </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setNewKeyName('');
+              setCreateDialogOpen(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New API Key
+          </Button>
         </div>
       </div>
 
-      {/* Live D2C Storefront Banner */}
-      <Card className="border-slate-200 bg-white">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <Globe className="size-4 text-slate-900" aria-hidden="true" />
-            White-Label Consumer Storefront ({operatorName})
-          </CardTitle>
-          <CardDescription>
-            Accessible directly by slug path or via dynamic subdomain routing (
-            <code className="font-mono text-slate-800">{operatorSlug}.&lt;domain&gt;</code>
-            ).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+      {/* Storefront Links Surface */}
+      <section className={SURFACE_CARD_CLASS}>
+        <div className="divide-y divide-zinc-100">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                Direct Storefront URL
-              </p>
-              <p className="truncate font-mono text-xs font-semibold text-slate-900">
+              <p className="text-xs font-medium text-zinc-500">Direct Booking Website</p>
+              <p className="mt-0.5 truncate text-xs font-semibold text-zinc-950">
                 {liveStorefrontUrl}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <CopySnippetButton
                 text={liveStorefrontUrl}
                 label="Copy direct storefront URL"
               />
-              <Button asChild size="sm">
+              <Button asChild variant="outline" size="sm">
                 <Link href={storefrontPath} target="_blank" rel="noopener noreferrer">
-                  Open Storefront
+                  Open Site
                   <ExternalLink className="size-3.5" aria-hidden="true" />
                 </Link>
               </Button>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-                Subdomain Route &amp; Ticket Lookup
+              <p className="text-xs font-medium text-zinc-500">
+                Custom Domain &amp; Ticket Lookup
               </p>
-              <p className="truncate font-mono text-xs font-semibold text-slate-900">
+              <p className="mt-0.5 truncate text-xs font-semibold text-zinc-950">
                 {subdomainPreviewUrl}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <CopySnippetButton
                 text={subdomainPreviewUrl}
-                label="Copy subdomain URL"
+                label="Copy custom domain URL"
               />
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="ghost" size="sm">
                 <Link href={ticketPath} target="_blank" rel="noopener noreferrer">
                   Ticket Lookup
                   <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -470,72 +462,34 @@ export function GdsConsole({
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      {/* Summary Strip */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Active GDS Keys
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-slate-900">
-              {activeKeysCount}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Revoked Keys
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-slate-600">
-              {revokedKeysCount}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="p-4">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-              Auth &amp; Replay Guard
-            </p>
-            <p className="mt-1 text-xs font-semibold text-emerald-800">
-              SHA-256 Hash · 24h Idempotency
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Feedback Banner */}
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
           className={cn(
-            'flex items-start gap-2 rounded-lg border px-4 py-3 text-xs',
+            'flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'error'
-              ? 'border-red-200 bg-red-50 text-red-900'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-900',
+              ? 'bg-red-50 text-red-900'
+              : 'bg-emerald-50 text-emerald-900',
           )}
         >
           {feedback.type === 'error' ? (
-            <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-700" aria-hidden="true" />
+            <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
           ) : (
-            <CheckCircle2
-              className="mt-0.5 size-4 shrink-0 text-emerald-700"
-              aria-hidden="true"
-            />
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
           )}
           <span>{feedback.message}</span>
         </div>
       )}
 
-      {/* Accessible Tabs */}
+      {/* Tabs */}
       <div className="space-y-4">
         <div
           role="tablist"
-          aria-label="GDS Console sections"
-          className="flex border-b border-slate-200"
+          aria-label="GDS sections"
+          className="inline-flex items-center rounded-lg bg-zinc-100/90 p-1"
         >
           <button
             type="button"
@@ -544,10 +498,10 @@ export function GdsConsole({
             aria-selected={activeTab === 'keys'}
             onClick={() => setActiveTab('keys')}
             className={cn(
-              'relative inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors',
+              'inline-flex h-7 cursor-pointer items-center gap-2 rounded-md px-3 text-xs font-medium transition-all tabular-nums',
               activeTab === 'keys'
-                ? 'border-b-2 border-slate-900 text-slate-900'
-                : 'text-slate-500 hover:text-slate-900',
+                ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                : 'text-zinc-600 hover:text-zinc-950',
             )}
           >
             <KeyRound className="size-3.5" aria-hidden="true" />
@@ -561,14 +515,14 @@ export function GdsConsole({
             aria-selected={activeTab === 'docs'}
             onClick={() => setActiveTab('docs')}
             className={cn(
-              'relative inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors',
+              'inline-flex h-7 cursor-pointer items-center gap-2 rounded-md px-3 text-xs font-medium transition-all',
               activeTab === 'docs'
-                ? 'border-b-2 border-slate-900 text-slate-900'
-                : 'text-slate-500 hover:text-slate-900',
+                ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                : 'text-zinc-600 hover:text-zinc-950',
             )}
           >
             <Terminal className="size-3.5" aria-hidden="true" />
-            Quick-Start API Reference
+            API Reference
           </button>
         </div>
 
@@ -579,152 +533,89 @@ export function GdsConsole({
           aria-labelledby={keysTabId}
           hidden={activeTab !== 'keys'}
         >
-          <div className="space-y-4">
-            {/* Generate Key Card */}
-            <Card className="border-slate-200 bg-white">
-              <CardHeader>
-                <CardTitle className="text-sm">Generate GDS Partner API Key</CardTitle>
-                <CardDescription>
-                  Plaintext keys are shown <strong>only once</strong> upon creation. BusOS stores
-                  only a salted-free SHA-256 hash in{' '}
-                  <code className="font-mono">gds_api_keys</code>.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newKeyName.trim()) {
-                      setFeedback({
-                        type: 'error',
-                        message: 'Enter a partner or integration name for the API key.',
-                      });
-                      return;
-                    }
-                    createKeyMutation.mutate();
-                  }}
-                  className="flex flex-col gap-3 sm:flex-row sm:items-end"
-                >
-                  <div className="flex-1 space-y-1.5">
-                    <Label htmlFor={keyNameInputId}>Key Label / Partner Name</Label>
-                    <Input
-                      id={keyNameInputId}
-                      value={newKeyName}
-                      onChange={(e) => setNewKeyName(e.target.value)}
-                      placeholder="e.g. RedBus OTA Production Feed"
-                      maxLength={80}
-                      required
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    disabled={createKeyMutation.isPending}
-                    className="sm:w-auto"
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                    {createKeyMutation.isPending
-                      ? 'Generating Key...'
-                      : 'Generate API Key'}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
-
-            {/* Keys Directory Table */}
-            <Card className="border-slate-200 bg-white">
-              <CardHeader>
-                <CardTitle className="text-sm">Registered GDS Keys</CardTitle>
-                <CardDescription>
-                  Keys are strictly scoped to <strong>{operatorName}</strong> under PostgreSQL RLS.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                {keys.length === 0 ? (
-                  <div className="px-6 py-10 text-center text-xs text-slate-500">
-                    No GDS API keys generated yet. Create your first key above to test{' '}
-                    <code className="font-mono">/api/v1/gds/*</code>.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <caption className="visually-hidden">
-                        GDS API keys for {operatorName}
-                      </caption>
-                      <thead className="border-y border-slate-200 bg-slate-50 text-slate-600">
-                        <tr>
-                          <th scope="col" className="px-5 py-2.5 font-semibold">
-                            Partner / Label
-                          </th>
-                          <th scope="col" className="px-5 py-2.5 font-semibold">
-                            Key Prefix
-                          </th>
-                          <th scope="col" className="px-5 py-2.5 font-semibold">
-                            Status
-                          </th>
-                          <th scope="col" className="px-5 py-2.5 font-semibold">
-                            Last Used
-                          </th>
-                          <th scope="col" className="px-5 py-2.5 font-semibold">
-                            Created
-                          </th>
-                          <th scope="col" className="px-5 py-2.5 text-right font-semibold">
-                            Action
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {keys.map((keyItem) => (
-                          <tr key={keyItem.id} className="bg-white">
-                            <td className="px-5 py-3 font-medium text-slate-900">
-                              {keyItem.name}
-                            </td>
-                            <td className="px-5 py-3 font-mono text-slate-700">
-                              <code className="rounded bg-slate-100 px-2 py-0.5">
-                                {keyItem.keyPrefix}••••••••
-                              </code>
-                            </td>
-                            <td className="px-5 py-3">
-                              <Badge
-                                variant={keyItem.isActive ? 'available' : 'destructive'}
-                              >
-                                {keyItem.isActive ? 'Active' : 'Revoked'}
-                              </Badge>
-                            </td>
-                            <td className="px-5 py-3 font-mono text-slate-600">
-                              {keyItem.lastUsedAt
-                                ? new Date(keyItem.lastUsedAt).toLocaleString('en-IN')
-                                : 'Never used'}
-                            </td>
-                            <td className="px-5 py-3 font-mono text-slate-600">
-                              {new Date(keyItem.createdAt).toLocaleString('en-IN')}
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              {keyItem.isActive ? (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={revokeKeyMutation.isPending}
-                                  onClick={() => revokeKeyMutation.mutate(keyItem.id)}
-                                  className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-900"
-                                >
-                                  <Trash2 className="size-3.5" aria-hidden="true" />
-                                  Revoke
-                                </Button>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">
-                                  Revoked
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+          <div className={cn(SURFACE_CARD_CLASS, 'overflow-hidden')}>
+            {keys.length === 0 ? (
+              <div className="px-6 py-14 text-center">
+                <p className="text-sm font-medium text-zinc-950">No API keys yet</p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  Create a partner API key to connect aggregators and distribution partners.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <caption className="visually-hidden">
+                    Partner API keys for {operatorName}
+                  </caption>
+                  <thead className="border-b border-zinc-100 text-zinc-500">
+                    <tr>
+                      <th scope="col" className="px-6 py-3.5 font-medium">
+                        Partner Name
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 font-medium">
+                        Prefix
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 font-medium">
+                        Status
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 font-medium">
+                        Last Used
+                      </th>
+                      <th scope="col" className="px-4 py-3.5 font-medium">
+                        Created
+                      </th>
+                      <th scope="col" className="px-6 py-3.5 text-right font-medium">
+                        Action
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-100">
+                    {keys.map((keyItem) => (
+                      <tr key={keyItem.id} className="hover:bg-zinc-50/70">
+                        <td className="px-6 py-4 font-semibold text-zinc-950">
+                          {keyItem.name}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className={IDENTIFIER_TAG_CLASS}>
+                            {keyItem.keyPrefix}••••••••
+                          </span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <Badge dot variant={keyItem.isActive ? 'available' : 'destructive'}>
+                            {keyItem.isActive ? 'Active' : 'Revoked'}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-4 text-zinc-500 tabular-nums">
+                          {keyItem.lastUsedAt
+                            ? formatDisplayTimestamp(keyItem.lastUsedAt)
+                            : 'Never'}
+                        </td>
+                        <td className="px-4 py-4 text-zinc-500 tabular-nums">
+                          {formatDisplayTimestamp(keyItem.createdAt)}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          {keyItem.isActive ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={revokeKeyMutation.isPending}
+                              onClick={() => revokeKeyMutation.mutate(keyItem.id)}
+                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                              Revoke
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-zinc-400">Revoked</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 
@@ -736,140 +627,167 @@ export function GdsConsole({
           hidden={activeTab !== 'docs'}
         >
           <div className="space-y-4">
-            <Card className="border-slate-200 bg-white">
-              <CardHeader>
-                <CardTitle className="text-sm">
-                  Authentication &amp; Idempotency Contract
-                </CardTitle>
-                <CardDescription>
-                  All v1 GDS endpoints require{' '}
-                  <code className="font-mono text-slate-900">x-api-key</code>. Mutating
-                  endpoints require{' '}
-                  <code className="font-mono text-slate-900">Idempotency-Key</code>.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 text-xs sm:grid-cols-3">
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="font-semibold text-slate-900">401 Unauthorized</p>
-                  <p className="mt-1 text-slate-600">
-                    Returned when <code className="font-mono">x-api-key</code> is missing,
-                    unknown, or revoked.
-                  </p>
-                </div>
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="font-semibold text-slate-900">Idempotent Replay</p>
-                  <p className="mt-1 text-slate-600">
-                    Retrying the exact same <code className="font-mono">Idempotency-Key</code> +
-                    payload returns the original response with{' '}
-                    <code className="font-mono">X-Idempotency-Replayed: true</code>.
-                  </p>
-                </div>
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="font-semibold text-slate-900">409 Conflict</p>
-                  <p className="mt-1 text-slate-600">
-                    Returned when reusing an <code className="font-mono">Idempotency-Key</code>{' '}
-                    with a different payload, or on seat/lock conflicts.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <div className="space-y-3">
-              {curlExamples.map((ex) => (
-                <Card key={ex.id} className="border-slate-200 bg-white">
-                  <CardHeader className="pb-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div>
-                        <CardTitle className="flex items-center gap-2 text-sm">
-                          <Badge
-                            variant={ex.method === 'GET' ? 'secondary' : 'default'}
-                            className="font-mono text-[10px]"
-                          >
-                            {ex.method}
-                          </Badge>
-                          <span>{ex.title}</span>
-                        </CardTitle>
-                        <CardDescription className="mt-1">
-                          {ex.description}
-                        </CardDescription>
-                      </div>
-                      <CopySnippetButton
-                        text={ex.command}
-                        label={`Copy curl command for ${ex.title}`}
-                      />
+            {curlExamples.map((ex) => (
+              <div
+                key={ex.id}
+                className={cn(SURFACE_CARD_CLASS, 'space-y-3 p-6')}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={ex.method === 'GET' ? 'secondary' : 'default'}>
+                        {ex.method}
+                      </Badge>
+                      <h2 className="text-sm font-semibold tracking-[-0.01em] text-zinc-950">
+                        {ex.title}
+                      </h2>
                     </div>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <p className="font-mono text-[11px] text-slate-500">{ex.endpoint}</p>
-                    <pre className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-100">
-                      <code>{ex.command}</code>
-                    </pre>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                    <p className="mt-1 text-xs text-zinc-500">{ex.description}</p>
+                    <p className="mt-1 font-mono text-[11px] text-zinc-400">
+                      {ex.endpoint}
+                    </p>
+                  </div>
+                  <CopySnippetButton
+                    text={ex.command}
+                    label={`Copy curl command for ${ex.title}`}
+                  />
+                </div>
+                <pre className="overflow-x-auto rounded-xl bg-zinc-950 p-4 font-mono text-xs leading-relaxed text-zinc-100">
+                  <code>{ex.command}</code>
+                </pre>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Native One-Time Plaintext API Key Reveal Dialog */}
+      {/* Create Key Modal */}
+      <dialog
+        ref={createDialogRef}
+        closedby="any"
+        aria-labelledby={createTitleId}
+        onClose={() => setCreateDialogOpen(false)}
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newKeyName.trim()) {
+              setFeedback({
+                type: 'error',
+                message: 'Enter a partner name for the API key.',
+              });
+              return;
+            }
+            createKeyMutation.mutate();
+          }}
+        >
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+            <h1 id={createTitleId} className="text-sm font-semibold tracking-[-0.02em]">
+              New API Key
+            </h1>
+            <button
+              type="button"
+              onClick={() => setCreateDialogOpen(false)}
+              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
+              aria-label="Close dialog"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="space-y-4 px-6 py-5 text-xs">
+            <div className="space-y-1.5">
+              <Label htmlFor={keyNameInputId}>Partner / Integration Name</Label>
+              <Input
+                id={keyNameInputId}
+                value={newKeyName}
+                onChange={(e) => setNewKeyName(e.target.value)}
+                placeholder="e.g. RedBus Production Feed"
+                maxLength={80}
+                autoFocus={createDialogOpen}
+                required
+              />
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              You will be shown the secret key once right after creation.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setCreateDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={createKeyMutation.isPending}>
+              {createKeyMutation.isPending ? 'Creating...' : 'Create Key'}
+            </Button>
+          </div>
+        </form>
+      </dialog>
+
+      {/* One-Time Plaintext API Key Reveal Dialog */}
       <dialog
         ref={secretDialogRef}
         aria-labelledby={secretTitleId}
-        onClose={handleCloseSecretModal}
-        className="m-auto w-full max-w-lg rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        onClose={() => setRevealedSecret(null)}
+        className="m-auto w-full max-w-lg rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
       >
         {revealedSecret && (
           <div>
-            <div className="flex items-start justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
               <div className="flex items-center gap-2">
-                <KeyRound className="size-4 text-slate-900" aria-hidden="true" />
-                <h1 id={secretTitleId} className="text-sm font-semibold text-slate-900">
-                  Save Your New GDS API Key
+                <KeyRound className="size-4 text-zinc-950" aria-hidden="true" />
+                <h1 id={secretTitleId} className="text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+                  Save Your New API Key
                 </h1>
               </div>
               <button
                 type="button"
-                onClick={handleCloseSecretModal}
+                onClick={() => setRevealedSecret(null)}
                 aria-label="Close API key modal"
-                className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+                className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="space-y-4 px-5 py-4 text-xs">
-              <div className="flex items-start gap-2.5 rounded-md border border-amber-300 bg-amber-50 px-3.5 py-3 text-amber-950">
+            <div className="space-y-4 px-6 py-5 text-xs">
+              <div className="flex items-start gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-amber-900">
                 <ShieldAlert
-                  className="mt-0.5 size-4 shrink-0 text-amber-700"
+                  className="mt-0.5 size-4 shrink-0 text-amber-600"
                   aria-hidden="true"
                 />
                 <p>
-                  This secret key is displayed <strong>once</strong>. BusOS stores only its
-                  SHA-256 hash and cannot recover it later.
+                  This secret key is shown <strong>only once</strong>. Copy and store it
+                  securely before closing this dialog.
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <p className="font-medium text-slate-700">
-                  Partner Label: <strong className="text-slate-900">{revealedSecret.key.name}</strong>
+                <p className="font-medium text-zinc-600">
+                  Partner: <strong className="text-zinc-950">{revealedSecret.key.name}</strong>
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-950 px-3.5 py-3 text-slate-100">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-zinc-100">
                   <code className="break-all font-mono text-xs select-all">
                     {revealedSecret.plaintextKey}
                   </code>
                   <CopySnippetButton
                     text={revealedSecret.plaintextKey}
-                    label="Copy secret GDS API key"
+                    label="Copy secret API key"
                     className="shrink-0"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3">
-              <Button type="button" onClick={handleCloseSecretModal} autoFocus>
-                I Have Saved This Key
+            <div className="flex justify-end border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
+              <Button type="button" onClick={() => setRevealedSecret(null)} autoFocus>
+                Done
               </Button>
             </div>
           </div>

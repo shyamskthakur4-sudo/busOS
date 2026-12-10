@@ -27,7 +27,7 @@ async function CrewTripDetailContent({
 
   if (!isCrewAccessRole(session.userRole)) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
           <CardTitle>Crew Access Restricted</CardTitle>
           <CardDescription>
@@ -42,13 +42,13 @@ async function CrewTripDetailContent({
   const parsedId = uuidSchema.safeParse(tripId);
   if (!parsedId.success) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
-          <CardTitle>Invalid Trip Identifier</CardTitle>
-          <CardDescription>The requested trip ID is not a valid UUID.</CardDescription>
+          <CardTitle>Departure Not Found</CardTitle>
+          <CardDescription>This departure link is invalid or no longer available.</CardDescription>
         </CardHeader>
         <CardContent>
-          <Button asChild variant="outline" className="min-h-11">
+          <Button asChild variant="outline">
             <Link href="/crew">← Back to Departures</Link>
           </Button>
         </CardContent>
@@ -65,7 +65,7 @@ async function CrewTripDetailContent({
 
   if (!manifest) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg bg-white">
         <CardHeader>
           <CardTitle>Trip Not Found</CardTitle>
           <CardDescription>
@@ -74,7 +74,7 @@ async function CrewTripDetailContent({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Button asChild variant="outline" className="min-h-11">
+          <Button asChild variant="outline">
             <Link href="/crew">← Back to Departures</Link>
           </Button>
         </CardContent>
@@ -99,10 +99,10 @@ export default function CrewTripDetailPage({
   return (
     <Suspense
       fallback={
-        <div className="space-y-3">
-          <div className="h-12 animate-pulse rounded-lg bg-slate-200" />
-          <div className="h-36 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-64 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="space-y-5">
+          <div className="h-9 w-48 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="h-36 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="h-64 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

@@ -7,12 +7,12 @@ import {
   Ban,
   CheckCircle2,
   ExternalLink,
+  Plus,
   Printer,
-  ReceiptText,
   RefreshCw,
   Search,
   ShieldAlert,
-  Ticket,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -21,13 +21,7 @@ import { CoachSeatMap } from '@/components/pos/coach-seat-map';
 import { TicketReceiptDialog } from '@/components/pos/ticket-receipt-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { SlideOverDrawer } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -41,6 +35,15 @@ import type {
   BookingPassengerDetail,
 } from '@/lib/services/bookings';
 import type { TripPosDetail } from '@/lib/services/trips';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  formatRouteDisplay,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
 import { cn, formatCurrency } from '@/lib/utils';
 
 interface BookingsManagerProps {
@@ -77,6 +80,30 @@ function getBookingStatusVariant(status: BookingStatus) {
   }
 }
 
+function formatBookingStatusLabel(status: BookingStatus): string {
+  switch (status) {
+    case 'CONFIRMED':
+      return 'Confirmed';
+    case 'PARTIAL_CANCEL':
+      return 'Partial Cancel';
+    case 'CANCELLED':
+      return 'Cancelled';
+  }
+}
+
+function formatChannelLabel(channel: BookingDetailRecord['channel']): string {
+  switch (channel) {
+    case 'COUNTER':
+      return 'Counter';
+    case 'AGENT':
+      return 'Agent';
+    case 'D2C':
+      return 'Direct Web';
+    case 'GDS_API':
+      return 'Partner API';
+  }
+}
+
 export function BookingsManager({
   operatorId,
   operatorName,
@@ -93,12 +120,16 @@ export function BookingsManager({
     Record<string, string[]>
   >({});
 
-  // Ticket receipt modal state
+  // Slide-over drawers
+  const [filtersDrawerOpen, setFiltersDrawerOpen] = useState(false);
+  const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
+
+  // Ticket receipt modal
   const [receiptBooking, setReceiptBooking] =
     useState<BookingDetailRecord | null>(null);
   const [receiptOpen, setReceiptOpen] = useState(false);
 
-  // Cancel modal state
+  // Cancel modal
   const cancelDialogRef = useRef<HTMLDialogElement>(null);
   const [cancelTarget, setCancelTarget] = useState<{
     booking: BookingDetailRecord;
@@ -107,7 +138,7 @@ export function BookingsManager({
   } | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  // Shift seat modal state
+  // Shift seat modal
   const shiftDialogRef = useRef<HTMLDialogElement>(null);
   const [shiftTarget, setShiftTarget] = useState<{
     booking: BookingDetailRecord;
@@ -136,6 +167,8 @@ export function BookingsManager({
     return () => {
       cancelDlg?.close();
       shiftDlg?.close();
+      setFiltersDrawerOpen(false);
+      setActiveBookingId(null);
       setFeedback(null);
     };
   }, [queryClient, operatorId]);
@@ -145,6 +178,9 @@ export function BookingsManager({
     appliedFilters.phone === '' &&
     appliedFilters.travelDate === '' &&
     appliedFilters.status === 'ALL';
+
+  const hasAdvancedFilters =
+    appliedFilters.travelDate !== '' || appliedFilters.status !== 'ALL';
 
   const bookingsQuery = useQuery<BookingDetailRecord[]>({
     queryKey: ['bookings', operatorId, appliedFilters],
@@ -173,6 +209,12 @@ export function BookingsManager({
     initialData: isDefaultSearch ? initialBookings : undefined,
     staleTime: 5_000,
   });
+
+  const bookings = useMemo(() => bookingsQuery.data ?? [], [bookingsQuery.data]);
+  const activeBooking = useMemo(
+    () => bookings.find((b) => b.id === activeBookingId) ?? null,
+    [bookings, activeBookingId],
+  );
 
   // Fetch trip detail + live availability when Shift Seat modal is open
   const shiftTripDetailQuery = useQuery<TripPosDetail>({
@@ -243,9 +285,7 @@ export function BookingsManager({
           booking: { pnr: string; status: BookingStatus };
           cancelledSeatCodes: string[];
           refundAmount: string;
-          ledgerEntries: Array<{ referenceId: string; type: string }>;
         };
-        bookingDetail?: BookingDetailRecord;
         error?: string;
       };
       if (!res.ok || !data.cancellation) {
@@ -254,10 +294,9 @@ export function BookingsManager({
       return data.cancellation;
     },
     onSuccess: async (resData) => {
-      const creditRef = resData.ledgerEntries.find((e) => e.type === 'CREDIT')?.referenceId;
       setFeedback({
         type: 'success',
-        message: `Cancelled ${resData.cancelledSeatCodes.join(', ')} on PNR ${resData.booking.pnr} (${resData.booking.status}). Atomic CREDIT refund ${formatCurrency(resData.refundAmount, currency)} posted${creditRef ? ` (${creditRef})` : ''}.`,
+        message: `Cancelled seat(s) ${resData.cancelledSeatCodes.join(', ')} on PNR ${resData.booking.pnr}. Refunded ${formatCurrency(resData.refundAmount, currency)}.`,
       });
       setSelectedSeatsByBooking((prev) => {
         const next = { ...prev };
@@ -312,7 +351,7 @@ export function BookingsManager({
     onSuccess: async (shift) => {
       setFeedback({
         type: 'success',
-        message: `Shifted ${shift.passengerName} on PNR ${shift.pnr} from seat ${shift.fromSeatCode} → ${shift.toSeatCode}.`,
+        message: `Moved ${shift.passengerName} on PNR ${shift.pnr} from ${shift.fromSeatCode} → ${shift.toSeatCode}.`,
       });
       shiftDialogRef.current?.close();
       setShiftTarget(null);
@@ -336,11 +375,13 @@ export function BookingsManager({
   function handleSearchSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setAppliedFilters({ ...draftFilters });
+    setFiltersDrawerOpen(false);
   }
 
   function handleResetFilters() {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
+    setFiltersDrawerOpen(false);
   }
 
   function togglePassengerCheckbox(bookingId: string, seatCode: string) {
@@ -354,6 +395,26 @@ export function BookingsManager({
       return { ...prev, [bookingId]: Array.from(existing) };
     });
   }
+
+  useLayoutEffect(() => {
+    const dlg = cancelDialogRef.current;
+    if (!dlg) return;
+    if (cancelTarget && !dlg.open) {
+      dlg.showModal();
+    } else if (!cancelTarget && dlg.open) {
+      dlg.close();
+    }
+  }, [cancelTarget]);
+
+  useLayoutEffect(() => {
+    const dlg = shiftDialogRef.current;
+    if (!dlg) return;
+    if (shiftTarget && !dlg.open) {
+      dlg.showModal();
+    } else if (!shiftTarget && dlg.open) {
+      dlg.close();
+    }
+  }, [shiftTarget]);
 
   function openCancelDialog(
     booking: BookingDetailRecord,
@@ -369,7 +430,6 @@ export function BookingsManager({
       seatCodes,
       isFullRemaining: seatCodes.length >= activeCount,
     });
-    cancelDialogRef.current?.showModal();
   }
 
   function openShiftDialog(
@@ -379,7 +439,6 @@ export function BookingsManager({
     setFeedback(null);
     setSelectedTargetSeat(null);
     setShiftTarget({ booking, passenger });
-    shiftDialogRef.current?.showModal();
   }
 
   const selectedShiftSeatInfo = useMemo(() => {
@@ -399,7 +458,7 @@ export function BookingsManager({
     ) {
       return (
         selectedShiftSeatInfo.restrictionReason ??
-        `Seat ${selectedShiftSeatInfo.seatCode} is restricted to FEMALE passengers only.`
+        `Seat ${selectedShiftSeatInfo.seatCode} is reserved for female passengers.`
       );
     }
     if (
@@ -408,7 +467,7 @@ export function BookingsManager({
     ) {
       return (
         selectedShiftSeatInfo.restrictionReason ??
-        `Seat ${selectedShiftSeatInfo.seatCode} is restricted to MALE passengers only.`
+        `Seat ${selectedShiftSeatInfo.seatCode} is reserved for male passengers.`
       );
     }
     return null;
@@ -417,7 +476,9 @@ export function BookingsManager({
   const estimatedCancelRefund = useMemo(() => {
     if (!cancelTarget) return '0.00';
     const { booking, seatCodes, isFullRemaining } = cancelTarget;
-    const paidMinor = Math.round(Number(booking.netPaidAmount || booking.totalFare) * 100);
+    const paidMinor = Math.round(
+      Number(booking.netPaidAmount || booking.totalFare) * 100,
+    );
     const refundedMinor = Math.round(Number(booking.refundedAmount) * 100);
     const remainingMinor = Math.max(0, paidMinor - refundedMinor);
     if (isFullRemaining) {
@@ -427,33 +488,28 @@ export function BookingsManager({
       (p) => p.status === 'CONFIRMED',
     ).length;
     if (activeCount <= 0) return '0.00';
-    return (Math.round((remainingMinor * seatCodes.length) / activeCount) / 100).toFixed(
-      2,
-    );
+    return (
+      Math.round((remainingMinor * seatCodes.length) / activeCount) / 100
+    ).toFixed(2);
   }, [cancelTarget]);
 
-  const bookings = bookingsQuery.data ?? [];
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-            Booking Management, Refunds &amp; Seat Shifting
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+            Bookings
           </h1>
-          <p className="text-xs text-slate-500">
-            Search PNRs, process atomic full/partial cancellations with{' '}
-            <code className="font-mono text-slate-700">CREDIT</code> ledger refunds,
-            and shift seats under <code className="font-mono text-slate-700">{operatorName}</code>{' '}
-            RLS.
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Search reservations, move seats, and process refunds for {operatorName}.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={() => void bookingsQuery.refetch()}
             disabled={bookingsQuery.isFetching}
@@ -464,8 +520,11 @@ export function BookingsManager({
             />
             Refresh
           </Button>
-          <Button asChild size="sm">
-            <Link href="/dashboard/trips">Open Trip Scheduler →</Link>
+          <Button asChild>
+            <Link href="/dashboard/trips">
+              <Plus className="size-4" aria-hidden="true" />
+              New Booking
+            </Link>
           </Button>
         </div>
       </div>
@@ -475,24 +534,24 @@ export function BookingsManager({
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           className={cn(
-            'flex items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs',
+            'flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'success'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950',
+              ? 'bg-emerald-50 text-emerald-900'
+              : 'bg-red-50 text-red-900',
           )}
         >
-          <div className="flex items-center gap-2 font-medium">
+          <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
             ) : (
-              <AlertCircle className="size-4 shrink-0 text-red-700" aria-hidden="true" />
+              <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="rounded p-0.5 hover:bg-black/5"
+            className="cursor-pointer rounded p-1 hover:bg-black/5"
             aria-label="Dismiss notification"
           >
             <X className="size-3.5" aria-hidden="true" />
@@ -500,383 +559,520 @@ export function BookingsManager({
         </div>
       )}
 
-      {/* Search Card */}
-      <Card className="border-slate-200 bg-white">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2">
-            <Search className="size-4 text-slate-900" aria-hidden="true" />
-            Search Bookings
-          </CardTitle>
-          <CardDescription>
-            Filter by PNR code, passenger phone number, trip travel date, or booking
-            status.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <search>
-            <form onSubmit={handleSearchSubmit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-1">
-                <Label htmlFor={pnrInputId}>PNR Number</Label>
-                <Input
-                  id={pnrInputId}
-                  type="search"
-                  name="pnr"
-                  value={draftFilters.pnr}
-                  onChange={(e) =>
-                    setDraftFilters((p) => ({
-                      ...p,
-                      pnr: e.target.value.toUpperCase(),
-                    }))
-                  }
-                  placeholder="BOS..."
-                  autoCorrect="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                />
-              </div>
+      {/* Main Table Card */}
+      <div className={cn(SURFACE_CARD_CLASS, 'overflow-hidden')}>
+        <search>
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-3.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor={pnrInputId} className="visually-hidden">
+                PNR number
+              </label>
+              <Input
+                id={pnrInputId}
+                type="search"
+                name="pnr"
+                value={draftFilters.pnr}
+                onChange={(e) =>
+                  setDraftFilters((p) => ({
+                    ...p,
+                    pnr: e.target.value.toUpperCase(),
+                  }))
+                }
+                placeholder="Search PNR..."
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className="h-8 w-36 font-mono text-xs"
+              />
 
-              <div className="space-y-1">
-                <Label htmlFor={phoneInputId}>Passenger Phone</Label>
-                <Input
-                  id={phoneInputId}
-                  type="tel"
-                  name="phone"
-                  autoComplete="tel"
-                  value={draftFilters.phone}
-                  onChange={(e) =>
-                    setDraftFilters((p) => ({ ...p, phone: e.target.value }))
-                  }
-                  placeholder="98800..."
-                />
-              </div>
+              <label htmlFor={phoneInputId} className="visually-hidden">
+                Passenger phone
+              </label>
+              <Input
+                id={phoneInputId}
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                value={draftFilters.phone}
+                onChange={(e) =>
+                  setDraftFilters((p) => ({ ...p, phone: e.target.value }))
+                }
+                placeholder="Passenger phone..."
+                className="h-8 w-40 text-xs"
+              />
 
-              <div className="space-y-1">
-                <Label htmlFor={dateInputId}>Trip Travel Date</Label>
-                <Input
-                  id={dateInputId}
-                  type="date"
-                  name="travelDate"
-                  value={draftFilters.travelDate}
-                  onChange={(e) =>
-                    setDraftFilters((p) => ({ ...p, travelDate: e.target.value }))
-                  }
-                />
-              </div>
+              <Button type="submit" variant="outline" size="sm">
+                <Search className="size-3.5" aria-hidden="true" />
+                Search
+              </Button>
 
-              <div className="space-y-1">
-                <Label htmlFor={statusSelectId}>Booking Status</Label>
-                <Select
-                  id={statusSelectId}
-                  name="status"
-                  value={draftFilters.status}
-                  onChange={(e) =>
-                    setDraftFilters((p) => ({ ...p, status: e.target.value }))
-                  }
-                >
-                  <option value="ALL">All Statuses</option>
-                  <option value="CONFIRMED">CONFIRMED</option>
-                  <option value="PARTIAL_CANCEL">PARTIAL_CANCEL</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                </Select>
-              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setFiltersDrawerOpen(true)}
+                className={cn(hasAdvancedFilters && 'bg-zinc-100 text-zinc-950')}
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                Filters
+              </Button>
 
-              <div className="flex items-end gap-2">
-                <Button type="submit" size="sm" className="flex-1">
-                  <Search className="size-3.5" aria-hidden="true" />
-                  Search
-                </Button>
-                <Button
+              {!isDefaultSearch && (
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
                   onClick={handleResetFilters}
+                  className="cursor-pointer px-2 text-xs font-medium text-zinc-500 underline hover:text-zinc-950"
                 >
                   Reset
-                </Button>
-              </div>
-            </form>
-          </search>
-        </CardContent>
-      </Card>
+                </button>
+              )}
+            </div>
 
-      {/* Results List */}
-      {bookings.length === 0 ? (
-        <Card className="border-slate-200 bg-white">
-          <CardContent className="px-6 py-12 text-center text-xs text-slate-500">
-            No bookings matched your search criteria under{' '}
-            <strong className="text-slate-800">{operatorName}</strong>.
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-4">
-          {bookings.map((booking) => {
-            const activePassengers = booking.passengers.filter(
-              (p) => p.status === 'CONFIRMED',
-            );
-            const checkedSeats = selectedSeatsByBooking[booking.id] ?? [];
-            const canModifyTrip =
-              booking.tripStatus !== 'CANCELLED' &&
-              booking.tripStatus !== 'COMPLETED';
+            <span className="text-xs text-zinc-400 tabular-nums">
+              {bookings.length} booking{bookings.length === 1 ? '' : 's'}
+            </span>
+          </form>
+        </search>
 
-            return (
-              <Card key={booking.id} className="border-slate-200 bg-white">
-                <CardHeader className="border-b border-slate-100 bg-slate-50/70 pb-3">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-white">
-                          <Ticket className="size-3" aria-hidden="true" />
-                          {booking.pnr}
-                        </span>
-                        <Badge variant={getBookingStatusVariant(booking.status)}>
-                          {booking.status}
-                        </Badge>
-                        <Badge variant="outline" className="font-mono text-[10px]">
-                          {booking.channel}
-                        </Badge>
-                        <Badge variant="secondary" className="font-mono text-[10px]">
-                          Trip: {booking.tripStatus}
-                        </Badge>
-                      </div>
-                      <p className="text-xs font-semibold text-slate-900">
-                        {booking.routeName} · {booking.fromCity} → {booking.toCity}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Date{' '}
-                        <span className="font-mono font-semibold text-slate-800">
-                          {booking.travelDate}
-                        </span>{' '}
-                        · Bus{' '}
-                        <span className="font-mono font-semibold text-slate-800">
-                          {booking.busNumber}
-                        </span>{' '}
-                        · Issued by {booking.bookedByUserName} on{' '}
-                        {new Date(booking.createdAt).toLocaleString('en-IN')}
-                      </p>
-                    </div>
+        {bookings.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-zinc-950">No bookings found</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Try a different PNR, phone number, or filter.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <caption className="visually-hidden">Bookings directory</caption>
+              <thead className="border-b border-zinc-100 text-zinc-500">
+                <tr>
+                  <th scope="col" className="px-6 py-3.5 font-medium">
+                    PNR
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Journey &amp; Date
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Passenger
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Seats
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 text-right font-medium">
+                    Total
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-6 py-3.5 text-right font-medium">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {bookings.map((booking) => {
+                  const primaryPax = booking.passengers[0];
+                  const activeSeats = booking.passengers
+                    .filter((p) => p.status === 'CONFIRMED')
+                    .map((p) => p.seatCode);
+                  const allSeats = booking.passengers.map((p) => p.seatCode);
 
-                    <div className="flex flex-wrap items-center gap-2 text-right">
-                      <div className="rounded-md border border-slate-200 bg-white px-3 py-1.5">
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                          Fare (incl. GST {formatCurrency(booking.gstAmount, currency)})
-                        </p>
-                        <p className="font-mono text-sm font-bold text-slate-900">
-                          {formatCurrency(booking.totalFare, currency)}
-                        </p>
-                        {booking.channel === 'AGENT' &&
-                          Number(booking.commissionAmount) > 0 && (
-                            <p className="font-mono text-[11px] text-slate-600">
-                              Net Debit: {formatCurrency(booking.netPaidAmount, currency)} · Comm{' '}
-                              {formatCurrency(booking.commissionAmount, currency)}
-                            </p>
+                  return (
+                    <tr
+                      key={booking.id}
+                      className="transition-colors hover:bg-zinc-50/70"
+                    >
+                      <td className="px-6 py-4 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => setActiveBookingId(booking.id)}
+                          className={cn(
+                            IDENTIFIER_TAG_CLASS,
+                            'cursor-pointer hover:bg-zinc-200/70',
                           )}
+                        >
+                          {booking.pnr}
+                        </button>
+                        <p className="mt-1 text-[11px] text-zinc-400">
+                          {formatChannelLabel(booking.channel)}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <p className="font-semibold text-zinc-950">
+                          {formatCityPair(booking.fromCity, booking.toCity)}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                          <span className="tabular-nums">
+                            {formatDisplayDate(booking.travelDate)}
+                          </span>
+                          <span className="text-zinc-300" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className={IDENTIFIER_TAG_CLASS}>
+                            {formatBusPlate(booking.busNumber)}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <p className="font-medium text-zinc-950">
+                          {toDisplayTitle(primaryPax?.name ?? booking.bookedByUserName)}
+                          {booking.passengers.length > 1
+                            ? ` +${booking.passengers.length - 1}`
+                            : ''}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500 tabular-nums">
+                          {primaryPax?.phone ?? '—'}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4 align-middle font-medium text-zinc-700 tabular-nums">
+                        {activeSeats.length > 0
+                          ? activeSeats.join(', ')
+                          : allSeats.join(', ')}
+                      </td>
+                      <td className="px-4 py-4 text-right align-middle font-semibold text-zinc-950 tabular-nums">
+                        {formatCurrency(booking.totalFare, currency)}
                         {Number(booking.refundedAmount) > 0 && (
-                          <p className="font-mono text-[11px] font-semibold text-emerald-700">
-                            Refunded: {formatCurrency(booking.refundedAmount, currency)}
+                          <p className="mt-0.5 text-[11px] font-normal text-emerald-700 tabular-nums">
+                            -{formatCurrency(booking.refundedAmount, currency)} ref.
                           </p>
                         )}
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setReceiptBooking(booking);
-                          setReceiptOpen(true);
-                        }}
-                      >
-                        <Printer className="size-3.5" aria-hidden="true" />
-                        Ticket
-                      </Button>
-
-                      <Button asChild variant="outline" size="sm">
-                        <Link href={`/dashboard/trips/${booking.tripId}/pos`}>
-                          POS
-                          <ExternalLink className="size-3" aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
-
-                <CardContent className="space-y-3 p-0">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <caption className="visually-hidden">
-                        Passengers for booking {booking.pnr}
-                      </caption>
-                      <thead className="border-b border-slate-200 bg-slate-50/50 text-slate-600">
-                        <tr>
-                          <th scope="col" className="w-10 px-4 py-2 font-semibold">
-                            <span className="visually-hidden">Select seat</span>
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">
-                            Seat
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">
-                            Passenger
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">
-                            Phone
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">
-                            Boarding → Dropping
-                          </th>
-                          <th scope="col" className="px-3 py-2 font-semibold">
-                            Status
-                          </th>
-                          <th scope="col" className="px-4 py-2 text-right font-semibold">
-                            Seat Action
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {booking.passengers.map((pax) => {
-                          const isConfirmed = pax.status === 'CONFIRMED';
-                          const checked = checkedSeats.includes(pax.seatCode);
-
-                          return (
-                            <tr
-                              key={pax.id}
-                              className={cn(
-                                !isConfirmed && 'bg-slate-50/60 text-slate-400',
-                              )}
-                            >
-                              <td className="px-4 py-2.5 align-middle">
-                                {isConfirmed && (
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() =>
-                                      togglePassengerCheckbox(booking.id, pax.seatCode)
-                                    }
-                                    aria-label={`Select seat ${pax.seatCode} (${pax.name}) for partial cancellation`}
-                                    className="size-4 accent-slate-900"
-                                  />
-                                )}
-                              </td>
-                              <td className="px-3 py-2.5 align-middle">
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded px-2 py-0.5 font-mono text-xs font-bold',
-                                    isConfirmed
-                                      ? 'bg-slate-900 text-white'
-                                      : 'bg-slate-200 text-slate-500 line-through',
-                                  )}
-                                >
-                                  {pax.seatCode}
-                                </span>
-                              </td>
-                              <td className="px-3 py-2.5 align-middle">
-                                <span className="font-medium text-slate-900">
-                                  {pax.name}
-                                </span>{' '}
-                                <span className="text-[11px] text-slate-500">
-                                  ({pax.age} · {pax.gender})
-                                </span>
-                              </td>
-                              <td className="px-3 py-2.5 align-middle font-mono text-slate-700">
-                                {pax.phone}
-                              </td>
-                              <td className="px-3 py-2.5 align-middle text-slate-600">
-                                {pax.boardingPoint} → {pax.droppingPoint}
-                              </td>
-                              <td className="px-3 py-2.5 align-middle">
-                                <Badge
-                                  variant={isConfirmed ? 'available' : 'destructive'}
-                                  className="text-[10px]"
-                                >
-                                  {pax.status}
-                                </Badge>
-                              </td>
-                              <td className="px-4 py-2.5 text-right align-middle">
-                                {isConfirmed && canModifyTrip ? (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2.5 text-[11px]"
-                                    onClick={() => openShiftDialog(booking, pax)}
-                                  >
-                                    <ArrowRightLeft className="size-3" aria-hidden="true" />
-                                    Shift Seat
-                                  </Button>
-                                ) : (
-                                  <span className="text-[11px] text-slate-400">—</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Ledger & Cancel Action Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/40 px-4 py-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                      <ReceiptText className="size-3.5 text-slate-500" aria-hidden="true" />
-                      <span className="font-semibold text-slate-800">
-                        Ledger ({booking.ledgerEntries.length}):
-                      </span>
-                      {booking.ledgerEntries.map((entry) => (
-                        <Badge
-                          key={entry.id}
-                          variant={entry.type === 'CREDIT' ? 'available' : 'outline'}
-                          className="font-mono text-[10px]"
-                        >
-                          {entry.type} {formatCurrency(entry.amount, currency)} ·{' '}
-                          {entry.referenceId}
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <Badge dot variant={getBookingStatusVariant(booking.status)}>
+                          {formatBookingStatusLabel(booking.status)}
                         </Badge>
-                      ))}
-                    </div>
-
-                    {activePassengers.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {checkedSeats.length > 0 && (
+                      </td>
+                      <td className="px-6 py-4 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setReceiptBooking(booking);
+                              setReceiptOpen(true);
+                            }}
+                          >
+                            <Printer className="size-3.5" aria-hidden="true" />
+                            Ticket
+                          </Button>
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="border-red-300 text-red-800 hover:bg-red-50"
-                            onClick={() => openCancelDialog(booking, checkedSeats)}
+                            onClick={() => setActiveBookingId(booking.id)}
                           >
-                            <Ban className="size-3.5" aria-hidden="true" />
-                            Cancel Selected ({checkedSeats.join(', ')})
+                            Manage
                           </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="sm"
-                          onClick={() =>
-                            openCancelDialog(
-                              booking,
-                              activePassengers.map((p) => p.seatCode),
-                            )
-                          }
-                        >
-                          <Ban className="size-3.5" aria-hidden="true" />
-                          {booking.status === 'PARTIAL_CANCEL'
-                            ? 'Cancel Remaining Seats'
-                            : 'Cancel Full Booking'}
-                        </Button>
-                      </div>
-                    )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Progressive Disclosure: Date & Status Filter Drawer */}
+      <SlideOverDrawer
+        open={filtersDrawerOpen}
+        title="Filter Bookings"
+        subtitle="Narrow bookings by travel date or ticket status."
+        onClose={() => setFiltersDrawerOpen(false)}
+      >
+        <form onSubmit={handleSearchSubmit} className="space-y-5">
+          <div className="space-y-1.5">
+            <Label htmlFor={dateInputId}>Travel Date</Label>
+            <Input
+              id={dateInputId}
+              type="date"
+              name="travelDate"
+              value={draftFilters.travelDate}
+              onChange={(e) =>
+                setDraftFilters((p) => ({ ...p, travelDate: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor={statusSelectId}>Booking Status</Label>
+            <Select
+              id={statusSelectId}
+              name="status"
+              value={draftFilters.status}
+              onChange={(e) =>
+                setDraftFilters((p) => ({ ...p, status: e.target.value }))
+              }
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="CONFIRMED">Confirmed</option>
+              <option value="PARTIAL_CANCEL">Partial Cancel</option>
+              <option value="CANCELLED">Cancelled</option>
+            </Select>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 pt-5">
+            <Button type="button" variant="ghost" onClick={handleResetFilters}>
+              Reset
+            </Button>
+            <Button type="submit">Apply Filters</Button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Progressive Disclosure: Booking Detail, Seat Shift & Refund Drawer */}
+      <SlideOverDrawer
+        open={Boolean(activeBooking)}
+        title={activeBooking ? `Booking · ${activeBooking.pnr}` : 'Booking Details'}
+        subtitle={
+          activeBooking
+            ? `${formatRouteDisplay(activeBooking.routeName, activeBooking.fromCity, activeBooking.toCity)} · ${formatDisplayDate(activeBooking.travelDate)}`
+            : undefined
+        }
+        maxWidthClassName="max-w-xl"
+        onClose={() => setActiveBookingId(null)}
+        footer={
+          activeBooking ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setReceiptBooking(activeBooking);
+                    setReceiptOpen(true);
+                  }}
+                >
+                  <Printer className="size-3.5" aria-hidden="true" />
+                  Print Ticket
+                </Button>
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={`/dashboard/trips/${activeBooking.tripId}/pos`}>
+                    Open POS
+                    <ExternalLink className="size-3" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setActiveBookingId(null)}
+              >
+                Done
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {activeBooking && (() => {
+          const activePassengers = activeBooking.passengers.filter(
+            (p) => p.status === 'CONFIRMED',
+          );
+          const checkedSeats = selectedSeatsByBooking[activeBooking.id] ?? [];
+          const canModifyTrip =
+            activeBooking.tripStatus !== 'CANCELLED' &&
+            activeBooking.tripStatus !== 'COMPLETED';
+
+          return (
+            <div className="space-y-6 text-xs">
+              {/* Summary Info */}
+              <div className="grid grid-cols-2 gap-4 rounded-xl bg-zinc-50 p-4">
+                <div>
+                  <p className="text-[11px] text-zinc-500">Journey</p>
+                  <p className="mt-0.5 font-semibold text-zinc-950">
+                    {formatCityPair(activeBooking.fromCity, activeBooking.toCity)}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                    <span className={IDENTIFIER_TAG_CLASS}>
+                      {formatBusPlate(activeBooking.busNumber)}
+                    </span>
+                    <span>· {formatChannelLabel(activeBooking.channel)}</span>
                   </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-zinc-500">Total Paid</p>
+                  <p className="mt-0.5 text-base font-semibold text-zinc-950 tabular-nums">
+                    {formatCurrency(activeBooking.totalFare, currency)}
+                  </p>
+                  {Number(activeBooking.refundedAmount) > 0 && (
+                    <p className="mt-0.5 text-[11px] text-emerald-700 tabular-nums">
+                      Refunded: {formatCurrency(activeBooking.refundedAmount, currency)}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Passengers List */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-semibold text-zinc-950">
+                    Passengers ({activeBooking.passengers.length})
+                  </h2>
+                  <Badge dot variant={getBookingStatusVariant(activeBooking.status)}>
+                    {formatBookingStatusLabel(activeBooking.status)}
+                  </Badge>
+                </div>
+
+                <ul className="divide-y divide-zinc-100 border-y border-zinc-100">
+                  {activeBooking.passengers.map((pax) => {
+                    const isConfirmed = pax.status === 'CONFIRMED';
+                    const checked = checkedSeats.includes(pax.seatCode);
+                    return (
+                      <li
+                        key={pax.id}
+                        className={cn(
+                          'flex items-center justify-between gap-3 py-3',
+                          !isConfirmed && 'opacity-50',
+                        )}
+                      >
+                        <div className="flex items-center gap-3">
+                          {isConfirmed ? (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                togglePassengerCheckbox(activeBooking.id, pax.seatCode)
+                              }
+                              aria-label={`Select seat ${pax.seatCode} (${pax.name}) to cancel`}
+                              className="size-4 rounded border-zinc-300 accent-zinc-950"
+                            />
+                          ) : (
+                            <span className="size-4" />
+                          )}
+
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={cn(
+                                  'font-semibold text-zinc-950 tabular-nums',
+                                  !isConfirmed && 'line-through',
+                                )}
+                              >
+                                {pax.seatCode}
+                              </span>
+                              <span className="font-medium text-zinc-950">
+                                {toDisplayTitle(pax.name)}
+                              </span>
+                              <span className="text-[11px] text-zinc-400 tabular-nums">
+                                {pax.age}
+                                {pax.gender.charAt(0)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-zinc-500 tabular-nums">
+                              {pax.phone} · {toDisplayTitle(pax.boardingPoint)} →{' '}
+                              {toDisplayTitle(pax.droppingPoint)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {isConfirmed && canModifyTrip ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openShiftDialog(activeBooking, pax)}
+                          >
+                            <ArrowRightLeft className="size-3" aria-hidden="true" />
+                            Move Seat
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-zinc-400">
+                            {isConfirmed ? 'Trip closed' : 'Cancelled'}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              {/* Payment / Refund History */}
+              {activeBooking.ledgerEntries.length > 0 && (
+                <div className="space-y-2">
+                  <h2 className="text-xs font-semibold text-zinc-950">
+                    Payment History
+                  </h2>
+                  <ul className="divide-y divide-zinc-100">
+                    {activeBooking.ledgerEntries.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex items-center justify-between py-2 text-[11px]"
+                      >
+                        <span className="text-zinc-600">
+                          {entry.type === 'CREDIT' ? 'Refund' : 'Charge'} ·{' '}
+                          <span className={IDENTIFIER_TAG_CLASS}>
+                            {entry.referenceId}
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            'font-semibold tabular-nums',
+                            entry.type === 'CREDIT'
+                              ? 'text-emerald-700'
+                              : 'text-zinc-950',
+                          )}
+                        >
+                          {entry.type === 'CREDIT' ? '+' : ''}
+                          {formatCurrency(entry.amount, currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Cancellation Actions */}
+              {activePassengers.length > 0 && (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 pt-4">
+                  {checkedSeats.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="border-red-200 text-red-700 hover:bg-red-50"
+                      onClick={() => openCancelDialog(activeBooking, checkedSeats)}
+                    >
+                      <Ban className="size-3.5" aria-hidden="true" />
+                      Cancel Selected ({checkedSeats.join(', ')})
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() =>
+                      openCancelDialog(
+                        activeBooking,
+                        activePassengers.map((p) => p.seatCode),
+                      )
+                    }
+                  >
+                    <Ban className="size-3.5" aria-hidden="true" />
+                    {activeBooking.status === 'PARTIAL_CANCEL'
+                      ? 'Cancel Remaining Seats'
+                      : 'Cancel Booking'}
+                  </Button>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </SlideOverDrawer>
 
       {/* Cancel Confirmation Dialog */}
       <dialog
         ref={cancelDialogRef}
+        closedby="any"
         aria-labelledby="cancel-booking-dialog-title"
-        className="m-auto w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
         onClose={() => setCancelTarget(null)}
       >
         {cancelTarget && (
@@ -892,73 +1088,64 @@ export function BookingsManager({
               });
             }}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <h1 id="cancel-booking-dialog-title" className="text-sm font-semibold">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+              <h1 id="cancel-booking-dialog-title" className="text-sm font-semibold tracking-[-0.02em]">
                 {cancelTarget.isFullRemaining
-                  ? 'Confirm Full Booking Cancellation'
-                  : 'Confirm Partial Seat Cancellation'}
+                  ? 'Cancel Booking'
+                  : 'Cancel Selected Seats'}
               </h1>
               <button
                 type="button"
-                onClick={() => cancelDialogRef.current?.close()}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                onClick={() => setCancelTarget(null)}
+                className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
                 aria-label="Close cancellation dialog"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="space-y-3 px-5 py-4 text-xs">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                <p className="font-mono font-bold text-slate-900">
-                  PNR: {cancelTarget.booking.pnr}
+            <div className="space-y-4 px-6 py-5 text-xs">
+              <div className="space-y-1.5 rounded-xl bg-zinc-50 p-4">
+                <span className={IDENTIFIER_TAG_CLASS}>
+                  PNR {cancelTarget.booking.pnr}
+                </span>
+                <p className="text-zinc-600">
+                  {formatCityPair(
+                    cancelTarget.booking.fromCity,
+                    cancelTarget.booking.toCity,
+                  )}{' '}
+                  · {formatDisplayDate(cancelTarget.booking.travelDate)}
                 </p>
-                <p className="mt-0.5 text-slate-600">
-                  {cancelTarget.booking.routeName} ({cancelTarget.booking.travelDate})
+                <p className="pt-1 font-medium text-zinc-950 tabular-nums">
+                  Seats: {cancelTarget.seatCodes.join(', ')}
                 </p>
-                <p className="mt-1 font-semibold text-slate-900">
-                  Releasing seat(s):{' '}
-                  <span className="font-mono">
-                    {cancelTarget.seatCodes.join(', ')}
-                  </span>
-                </p>
-                <p className="mt-1 text-emerald-800">
-                  Atomic <code className="font-mono">CREDIT</code> refund:{' '}
-                  <strong className="font-mono">
-                    {formatCurrency(estimatedCancelRefund, currency)}
-                  </strong>
+                <p className="font-medium text-emerald-700 tabular-nums">
+                  Refund amount: {formatCurrency(estimatedCancelRefund, currency)}
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor={cancelReasonId}>Cancellation Reason (Optional)</Label>
+                <Label htmlFor={cancelReasonId}>Reason (Optional)</Label>
                 <Input
                   id={cancelReasonId}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g. Passenger requested refund at counter"
+                  placeholder="e.g. Passenger requested refund"
                 />
               </div>
 
-              <p className="text-[11px] text-slate-500">
-                This runs inside an ACID PostgreSQL transaction: updates booking status
-                to{' '}
-                <code className="font-mono">
-                  {cancelTarget.isFullRemaining ? 'CANCELLED' : 'PARTIAL_CANCEL'}
-                </code>
-                , releases the seat(s), heals adjacent gender restrictions, and writes an
-                immutable <code className="font-mono">CREDIT</code> entry to{' '}
-                <code className="font-mono">ledger_entries</code>.
+              <p className="text-[11px] text-zinc-500">
+                This will release the selected seats for booking and record the refund.
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 autoFocus
-                onClick={() => cancelDialogRef.current?.close()}
+                onClick={() => setCancelTarget(null)}
               >
                 Keep Booking
               </Button>
@@ -968,9 +1155,7 @@ export function BookingsManager({
                 size="sm"
                 disabled={cancelMutation.isPending}
               >
-                {cancelMutation.isPending
-                  ? 'Refunding...'
-                  : 'Confirm Cancel & Post CREDIT'}
+                {cancelMutation.isPending ? 'Cancelling...' : 'Confirm Cancel & Refund'}
               </Button>
             </div>
           </form>
@@ -980,8 +1165,9 @@ export function BookingsManager({
       {/* Seat Shift Modal */}
       <dialog
         ref={shiftDialogRef}
+        closedby="any"
         aria-labelledby="shift-seat-dialog-title"
-        className="m-auto w-full max-w-4xl rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40"
+        className="m-auto w-full max-w-4xl rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/35"
         onClose={() => {
           setShiftTarget(null);
           setSelectedTargetSeat(null);
@@ -989,41 +1175,38 @@ export function BookingsManager({
       >
         {shiftTarget && (
           <div>
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
               <div>
-                <h1 id="shift-seat-dialog-title" className="text-sm font-semibold">
-                  Shift Seat · PNR {shiftTarget.booking.pnr}
+                <h1 id="shift-seat-dialog-title" className="text-sm font-semibold tracking-[-0.02em]">
+                  Move Seat · <span className={IDENTIFIER_TAG_CLASS}>{shiftTarget.booking.pnr}</span>
                 </h1>
-                <p className="text-[11px] text-slate-500">
-                  Passenger{' '}
-                  <strong className="text-slate-800">
-                    {shiftTarget.passenger.name} ({shiftTarget.passenger.gender})
-                  </strong>{' '}
-                  · Current Seat{' '}
-                  <span className="font-mono font-bold text-slate-900">
+                <p className="mt-0.5 text-xs text-zinc-500 tabular-nums">
+                  {toDisplayTitle(shiftTarget.passenger.name)} ({shiftTarget.passenger.gender.toLowerCase()}) · Current seat{' '}
+                  <span className="font-semibold text-zinc-950">
                     {shiftTarget.passenger.seatCode}
-                  </span>{' '}
-                  · Segment {shiftTarget.booking.fromCity} → {shiftTarget.booking.toCity}
+                  </span>
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => shiftDialogRef.current?.close()}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                aria-label="Close shift seat dialog"
+                onClick={() => {
+                  setShiftTarget(null);
+                  setSelectedTargetSeat(null);
+                }}
+                className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
+                aria-label="Close move seat dialog"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="max-h-[70vh] space-y-4 overflow-y-auto px-5 py-4">
+            <div className="max-h-[70vh] space-y-4 overflow-y-auto px-6 py-5">
               {shiftTripDetailQuery.isPending || shiftAvailabilityQuery.isPending ? (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-8 text-center text-xs text-slate-500">
-                  Loading live coach availability for segment{' '}
-                  {shiftTarget.booking.fromCity} → {shiftTarget.booking.toCity}...
+                <div className="py-12 text-center text-xs text-zinc-500">
+                  Loading live seat map...
                 </div>
               ) : shiftTripDetailQuery.isError || shiftAvailabilityQuery.isError ? (
-                <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-4 text-xs text-red-900">
+                <div role="alert" className="rounded-xl bg-red-50 p-4 text-xs text-red-900">
                   {shiftTripDetailQuery.error instanceof Error
                     ? shiftTripDetailQuery.error.message
                     : shiftAvailabilityQuery.error instanceof Error
@@ -1056,45 +1239,46 @@ export function BookingsManager({
                   {selectedTargetSeat && (
                     <div
                       className={cn(
-                        'flex flex-wrap items-center justify-between gap-2 rounded-md border px-4 py-2.5 text-xs',
+                        'flex items-center gap-2 rounded-xl px-4 py-3 text-xs',
                         shiftGenderWarning
-                          ? 'border-red-300 bg-red-50 text-red-950'
-                          : 'border-emerald-300 bg-emerald-50 text-emerald-950',
+                          ? 'bg-red-50 text-red-900'
+                          : 'bg-emerald-50 text-emerald-900',
                       )}
                     >
-                      <div className="flex items-center gap-2">
+                      {shiftGenderWarning ? (
+                        <ShieldAlert className="size-4 shrink-0 text-red-600" aria-hidden="true" />
+                      ) : (
+                        <ArrowRightLeft className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                      )}
+                      <span>
                         {shiftGenderWarning ? (
-                          <ShieldAlert className="size-4 text-red-700" aria-hidden="true" />
+                          shiftGenderWarning
                         ) : (
-                          <ArrowRightLeft className="size-4 text-emerald-700" aria-hidden="true" />
+                          <>
+                            Move <strong>{shiftTarget.passenger.name}</strong> from{' '}
+                            <strong className="tabular-nums">
+                              {shiftTarget.passenger.seatCode}
+                            </strong>{' '}
+                            →{' '}
+                            <strong className="tabular-nums">{selectedTargetSeat}</strong>
+                          </>
                         )}
-                        <span>
-                          {shiftGenderWarning ? (
-                            shiftGenderWarning
-                          ) : (
-                            <>
-                              Move <strong>{shiftTarget.passenger.name}</strong> from{' '}
-                              <strong className="font-mono">
-                                {shiftTarget.passenger.seatCode}
-                              </strong>{' '}
-                              →{' '}
-                              <strong className="font-mono">{selectedTargetSeat}</strong>
-                            </>
-                          )}
-                        </span>
-                      </div>
+                      </span>
                     </div>
                   )}
                 </>
               ) : null}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
-                onClick={() => shiftDialogRef.current?.close()}
+                onClick={() => {
+                  setShiftTarget(null);
+                  setSelectedTargetSeat(null);
+                }}
               >
                 Cancel
               </Button>
@@ -1115,14 +1299,13 @@ export function BookingsManager({
                   });
                 }}
               >
-                {shiftMutation.isPending ? 'Shifting Seat...' : 'Confirm Atomic Seat Shift'}
+                {shiftMutation.isPending ? 'Moving Seat...' : 'Confirm Move'}
               </Button>
             </div>
           </div>
         )}
       </dialog>
 
-      {/* Ticket Receipt & WhatsApp Share Modal */}
       <TicketReceiptDialog
         open={receiptOpen}
         booking={receiptBooking}

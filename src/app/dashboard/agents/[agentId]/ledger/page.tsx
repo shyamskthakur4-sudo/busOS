@@ -43,10 +43,10 @@ async function AgentLedgerDetailContent({
   const parsedId = uuidSchema.safeParse(agentId);
   if (!parsedId.success) {
     return (
-      <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+      <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
         <CardHeader>
-          <CardTitle>Invalid Agent Identifier</CardTitle>
-          <CardDescription>The requested agent ID is not a valid UUID.</CardDescription>
+          <CardTitle>Agent Not Found</CardTitle>
+          <CardDescription>This agent link is invalid or no longer available.</CardDescription>
         </CardHeader>
         <CardContent>
           <Button asChild variant="outline" size="sm">
@@ -68,11 +68,11 @@ async function AgentLedgerDetailContent({
   } catch (err) {
     if (err instanceof UserNotFoundError) {
       return (
-        <Card className="mx-auto max-w-lg border-slate-200 bg-white">
+        <Card className="mx-auto max-w-lg border-slate-200/90 bg-white">
           <CardHeader>
             <CardTitle>Agent Not Found</CardTitle>
             <CardDescription>
-              This B2B agent does not exist under operator{' '}
+              This agent is not listed under{' '}
               <strong>{session.operator.name}</strong>.
             </CardDescription>
           </CardHeader>
@@ -110,10 +110,10 @@ export default function DashboardAgentLedgerPage({
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-[1440px] space-y-4">
-          <div className="h-8 w-72 animate-pulse rounded bg-slate-200" />
-          <div className="h-24 animate-pulse rounded-lg border border-slate-200 bg-white" />
-          <div className="h-80 animate-pulse rounded-lg border border-slate-200 bg-white" />
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="h-9 w-64 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="h-24 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
+          <div className="h-80 animate-pulse rounded-xl border border-black/[0.06] bg-white" />
         </div>
       }
     >

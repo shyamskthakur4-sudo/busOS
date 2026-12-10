@@ -8,7 +8,7 @@ function getOperatorInitials(name: string): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (parts.length === 0) return 'BO';
+  if (parts.length === 0) return 'B';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
@@ -24,7 +24,9 @@ async function StorefrontShellHeader({
   const operator = await getCachedPublicOperatorBySlug(operatorSlug);
 
   const isSubdomain = Boolean(
-    subdomainSlug && operator && subdomainSlug.toLowerCase() === operator.slug.toLowerCase(),
+    subdomainSlug &&
+      operator &&
+      subdomainSlug.toLowerCase() === operator.slug.toLowerCase(),
   );
   const basePath = isSubdomain ? '' : `/book/${operatorSlug}`;
   const homeHref = basePath || '/';
@@ -34,35 +36,30 @@ async function StorefrontShellHeader({
   const initials = getOperatorInitials(displayName);
 
   return (
-    <header className="busos-no-print sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+    <header className="busos-no-print sticky top-0 z-30 border-b border-zinc-200/80 bg-white/95 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link
           href={homeHref}
-          className="flex min-h-11 items-center gap-3 rounded-lg pr-2 text-neutral-950 transition-opacity hover:opacity-85"
+          className="flex min-h-10 items-center gap-3 rounded-lg pr-2 text-zinc-950 transition-opacity hover:opacity-85"
         >
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-neutral-950 text-xs font-semibold tracking-wider text-white">
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-zinc-950 text-xs font-semibold tracking-wider text-white shadow-xs">
             {initials}
           </span>
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold tracking-tight text-neutral-950">
-              {displayName}
-            </span>
-            <span className="block truncate text-[11px] text-neutral-500">
-              Official Direct Reservations
-            </span>
+          <span className="truncate text-sm font-semibold tracking-[-0.02em] text-zinc-950">
+            {displayName}
           </span>
         </Link>
 
-        <nav aria-label="Storefront navigation" className="flex items-center gap-2">
+        <nav aria-label="Storefront navigation" className="flex items-center gap-1.5">
           <Link
             href={homeHref}
-            className="inline-flex min-h-11 items-center rounded-xl px-3.5 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-neutral-950"
+            className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950"
           >
-            Book Seats
+            Find Buses
           </Link>
           <Link
             href={ticketHref}
-            className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-3.5 text-xs font-medium text-neutral-900 shadow-2xs transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+            className="inline-flex h-9 items-center rounded-lg border border-black/[0.08] bg-white px-3.5 text-xs font-medium text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-zinc-50"
           >
             My Ticket
           </Link>
@@ -82,13 +79,13 @@ async function StorefrontShellFooter({
   if (!operator) return null;
 
   return (
-    <footer className="busos-no-print border-t border-neutral-200/80 bg-white">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-[11px] text-neutral-500 sm:px-6">
+    <footer className="busos-no-print border-t border-zinc-200/80 bg-white">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-5 text-xs text-zinc-400 sm:px-6">
         <span>
-          {operator.name} · Direct Consumer Storefront
+          {operator.name}
           {operator.gstNumber ? ` · GSTIN ${operator.gstNumber}` : ''}
         </span>
-        <span>Instant Seat Hold · Verified PNR Ticketing</span>
+        <span>Direct Online Reservations</span>
       </div>
     </footer>
   );
@@ -102,17 +99,17 @@ export default function BookStorefrontLayout({
   params: Promise<{ operatorSlug: string }>;
 }) {
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBFBFA] text-neutral-950">
+    <div className="flex min-h-screen flex-col bg-[#FAFAFA] text-zinc-950">
       <a
         href="#main-content"
-        className="visually-hidden fixed top-3 left-3 z-50 rounded-lg bg-neutral-950 px-3.5 py-2 text-xs font-semibold text-white shadow"
+        className="visually-hidden fixed top-3 left-3 z-50 rounded-lg bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-white shadow"
       >
         Skip to main content
       </a>
 
       <Suspense
         fallback={
-          <header className="h-16 border-b border-neutral-200/80 bg-white px-6" />
+          <header className="h-14 border-b border-zinc-200/80 bg-white px-6" />
         }
       >
         <StorefrontShellHeader params={params} />
@@ -120,7 +117,7 @@ export default function BookStorefrontLayout({
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-10"
+        className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12"
       >
         {children}
       </main>

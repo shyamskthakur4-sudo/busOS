@@ -3,36 +3,36 @@
 import Link from 'next/link';
 import {
   AlertCircle,
-  Bus,
   CalendarPlus,
   CalendarRange,
   CheckCircle2,
   Edit3,
   ExternalLink,
+  Plus,
   RefreshCw,
-  Route as RouteIcon,
-  Search,
-  Ticket,
-  Users,
   X,
 } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { SlideOverDrawer } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import type { TripStatus } from '@/lib/engine/types';
 import type { RouteWithStopsRecord } from '@/lib/services/routes';
 import type { TripOccupancyRecord } from '@/lib/services/trips';
+import {
+  formatBusPlate,
+  formatCityPair,
+  formatDisplayDate,
+  formatRouteDisplay,
+  hasDistinctRouteSubtitle,
+  IDENTIFIER_TAG_CLASS,
+  SURFACE_CARD_CLASS,
+  toDisplayTitle,
+} from '@/lib/ui-format';
 import { cn } from '@/lib/utils';
 
 interface TripSchedulerProps {
@@ -63,6 +63,19 @@ function getStatusBadgeVariant(status: TripStatus) {
   }
 }
 
+function formatTripStatusLabel(status: TripStatus): string {
+  switch (status) {
+    case 'SCHEDULED':
+      return 'Scheduled';
+    case 'DEPARTED':
+      return 'Departed';
+    case 'COMPLETED':
+      return 'Completed';
+    case 'CANCELLED':
+      return 'Cancelled';
+  }
+}
+
 function addDaysIso(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
@@ -82,6 +95,9 @@ export function TripScheduler({
     () => routes.filter((r) => r.isActive && r.stops.length >= 2),
     [routes],
   );
+
+  // Slide-over drawer for scheduling trips
+  const [scheduleDrawerOpen, setScheduleDrawerOpen] = useState(false);
 
   // Create / Bulk Schedule form state
   const [routeId, setRouteId] = useState<string>(activeRoutes[0]?.id ?? '');
@@ -127,6 +143,7 @@ export function TripScheduler({
     const dialog = editDialogRef.current;
     return () => {
       dialog?.close();
+      setScheduleDrawerOpen(false);
     };
   }, []);
 
@@ -185,9 +202,10 @@ export function TripScheduler({
       return data.trip!;
     },
     onSuccess: (created) => {
+      setScheduleDrawerOpen(false);
       setFeedback({
         type: 'success',
-        message: `Scheduled ${created.routeName} on ${created.travelDate} (Bus ${created.busNumber}).`,
+        message: `Scheduled ${formatCityPair(created.originCity, created.destinationCity)} on ${formatDisplayDate(created.travelDate, defaultTravelDate)} (${formatBusPlate(created.busNumber)}).`,
       });
       void queryClient.invalidateQueries({ queryKey: ['trips', operatorId] });
     },
@@ -229,13 +247,14 @@ export function TripScheduler({
       };
     },
     onSuccess: ({ createdTrips, skippedDates }) => {
+      setScheduleDrawerOpen(false);
       const skippedNote =
         skippedDates.length > 0
-          ? ` (${skippedDates.length} existing date(s) skipped: ${skippedDates.join(', ')})`
+          ? ` (${skippedDates.length} existing date(s) skipped)`
           : '';
       setFeedback({
         type: 'success',
-        message: `Scheduled ${createdTrips.length} daily trip(s) from ${travelDate} through ${addDaysIso(travelDate, 6)}${skippedNote}.`,
+        message: `Scheduled ${createdTrips.length} daily trip(s) starting ${formatDisplayDate(travelDate, defaultTravelDate)}${skippedNote}.`,
       });
       void queryClient.invalidateQueries({ queryKey: ['trips', operatorId] });
     },
@@ -277,7 +296,7 @@ export function TripScheduler({
     onSuccess: (updated) => {
       setFeedback({
         type: 'success',
-        message: `Updated trip ${updated.busNumber} (${updated.travelDate}) to ${updated.status}.`,
+        message: `Updated ${formatBusPlate(updated.busNumber)} (${formatDisplayDate(updated.travelDate, defaultTravelDate)}) to ${formatTripStatusLabel(updated.status)}.`,
       });
       editDialogRef.current?.close();
       setEditingTrip(null);
@@ -306,7 +325,7 @@ export function TripScheduler({
       return false;
     }
     if (busNumber.trim().length < 2) {
-      setFeedback({ type: 'error', message: 'Enter a valid bus registration number.' });
+      setFeedback({ type: 'error', message: 'Enter a valid bus number.' });
       return false;
     }
     if (driverName.trim().length < 2) {
@@ -357,57 +376,42 @@ export function TripScheduler({
 
   const trips = useMemo(() => tripsQuery.data ?? [], [tripsQuery.data]);
 
-  const summaryStats = useMemo(() => {
-    let scheduledCount = 0;
-    let totalSeats = 0;
-    let totalBooked = 0;
-    for (const trip of trips) {
-      if (trip.status === 'SCHEDULED' || trip.status === 'DEPARTED') {
-        scheduledCount += 1;
-        totalSeats += trip.totalSeats;
-        totalBooked += trip.bookedSeatsCount;
-      }
-    }
-    return {
-      totalTrips: trips.length,
-      activeTrips: scheduledCount,
-      totalSeats,
-      totalBooked,
-    };
-  }, [trips]);
-
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-            Trip Scheduler &amp; Dispatch
+          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-zinc-950">
+            Trips
           </h1>
-          <p className="text-xs text-slate-500">
-            Schedule daily departures, monitor live occupancy, and launch Counter POS for{' '}
-            <code className="font-mono text-slate-700">{operatorName}</code>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Daily departures, seat occupancy, and counter ticket sales for {operatorName}.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="font-mono text-[11px]">
-            Active Trips: {summaryStats.activeTrips}
-          </Badge>
-          <Badge variant="secondary" className="font-mono text-[11px]">
-            Seats Sold: {summaryStats.totalBooked} / {summaryStats.totalSeats}
-          </Badge>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/dashboard/bookings">
-              <Ticket className="size-3.5" aria-hidden="true" />
-              Manage Bookings
-            </Link>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void tripsQuery.refetch()}
+            disabled={tripsQuery.isFetching}
+          >
+            <RefreshCw
+              className={cn('size-3.5', tripsQuery.isFetching && 'animate-spin')}
+              aria-hidden="true"
+            />
+            Refresh
           </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href="/dashboard/routes">
-              <RouteIcon className="size-3.5" aria-hidden="true" />
-              Routes &amp; Fares
-            </Link>
+          <Button
+            type="button"
+            onClick={() => {
+              setFeedback(null);
+              setScheduleDrawerOpen(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Schedule Trip
           </Button>
         </div>
       </div>
@@ -417,24 +421,24 @@ export function TripScheduler({
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           className={cn(
-            'flex items-center justify-between gap-3 rounded-md border px-3.5 py-2.5 text-xs',
+            'flex items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs font-medium',
             feedback.type === 'success'
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-              : 'border-red-300 bg-red-50 text-red-950',
+              ? 'bg-emerald-50 text-emerald-900'
+              : 'bg-red-50 text-red-900',
           )}
         >
-          <div className="flex items-center gap-2 font-medium">
+          <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
             ) : (
-              <AlertCircle className="size-4 shrink-0 text-red-700" aria-hidden="true" />
+              <AlertCircle className="size-4 shrink-0 text-red-600" aria-hidden="true" />
             )}
             <span>{feedback.message}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="rounded p-0.5 hover:bg-black/5"
+            className="cursor-pointer rounded p-1 hover:bg-black/5"
             aria-label="Dismiss notification"
           >
             <X className="size-3.5" aria-hidden="true" />
@@ -442,504 +446,438 @@ export function TripScheduler({
         </div>
       )}
 
-      {/* Schedule Form Card */}
-      <Card className="border-slate-200 bg-white">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2">
-            <CalendarPlus className="size-4 text-slate-900" aria-hidden="true" />
-            Schedule Daily Trip
-          </CardTitle>
-          <CardDescription>
-            Assign a bus and driver to any active route for a single travel date or bulk-create 7
-            consecutive days.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {activeRoutes.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-              <span>
-                No active routes with at least 2 stops found for{' '}
-                <strong>{operatorName}</strong>. Create and activate a route first.
-              </span>
-              <Button asChild size="sm" variant="outline">
-                <Link href="/dashboard/routes">Configure Routes →</Link>
-              </Button>
-            </div>
-          ) : (
-            <form onSubmit={handleScheduleSingle} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                <div className="space-y-1.5 lg:col-span-2">
-                  <Label htmlFor={routeFieldId}>Active Route</Label>
-                  <Select
-                    id={routeFieldId}
-                    name="routeId"
-                    value={routeId}
-                    onChange={(e) => setRouteId(e.target.value)}
-                    required
-                  >
-                    {activeRoutes.map((route) => (
-                      <option key={route.id} value={route.id}>
-                        {route.name} ({route.coachTotalSeats} seats · {route.stops.length} stops)
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={dateFieldId}>Travel Date</Label>
-                  <Input
-                    id={dateFieldId}
-                    name="travelDate"
-                    type="date"
-                    value={travelDate}
-                    onChange={(e) => setTravelDate(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={busFieldId}>Bus Number</Label>
-                  <Input
-                    id={busFieldId}
-                    name="busNumber"
-                    value={busNumber}
-                    onChange={(e) => setBusNumber(e.target.value.toUpperCase())}
-                    placeholder="KA-01-F-9988"
-                    autoCorrect="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={driverNameFieldId}>Driver Name</Label>
-                  <Input
-                    id={driverNameFieldId}
-                    name="driverName"
-                    value={driverName}
-                    onChange={(e) => setDriverName(e.target.value)}
-                    placeholder="Ramesh Kumar"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor={driverPhoneFieldId}>Driver Phone</Label>
-                  <Input
-                    id={driverPhoneFieldId}
-                    name="driverPhone"
-                    type="tel"
-                    inputMode="tel"
-                    value={driverPhone}
-                    onChange={(e) => setDriverPhone(e.target.value)}
-                    placeholder="9880011223"
-                    required
-                  />
-                </div>
-              </div>
-
-              {selectedRoute && selectedRoute.configuredFarePairs === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                  <span>
-                    Warning: <strong>{selectedRoute.name}</strong> has 0 fare matrix pairs
-                    configured. Counter POS requires segment fares in{' '}
-                    <code className="font-mono">fare_matrix</code>.
-                  </span>
-                  <Link
-                    href={`/dashboard/routes/${selectedRoute.id}/fares`}
-                    className="font-semibold underline underline-offset-2"
-                  >
-                    Configure Fares →
-                  </Link>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                <div className="flex items-center gap-2">
-                  <Label htmlFor={statusFieldId} className="text-xs text-slate-600">
-                    Initial Status:
-                  </Label>
-                  <Select
-                    id={statusFieldId}
-                    name="status"
-                    value={status}
-                    onChange={(e) => setStatus(e.target.value as TripStatus)}
-                    className="h-8 w-36 text-xs"
-                  >
-                    {TRIP_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isMutating}
-                    onClick={handleBulkSchedule7Days}
-                  >
-                    <CalendarRange className="size-3.5" aria-hidden="true" />
-                    {bulkScheduleMutation.isPending
-                      ? 'Scheduling 7 Days...'
-                      : 'Bulk Schedule 7 Days'}
-                  </Button>
-                  <Button type="submit" size="sm" disabled={isMutating}>
-                    <CalendarPlus className="size-3.5" aria-hidden="true" />
-                    {scheduleSingleMutation.isPending ? 'Scheduling...' : 'Schedule Trip'}
-                  </Button>
-                </div>
-              </div>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Filter & Trips Table Card */}
-      <Card className="border-slate-200 bg-white">
-        <CardHeader className="space-y-3 border-b border-slate-100 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <Bus className="size-4 text-slate-900" aria-hidden="true" />
-                Scheduled Trips ({trips.length})
-              </CardTitle>
-              <CardDescription>
-                Real-time PostgreSQL occupancy and direct Counter POS launch.
-              </CardDescription>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void tripsQuery.refetch()}
-              disabled={tripsQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn('size-3.5', tripsQuery.isFetching && 'animate-spin')}
-                aria-hidden="true"
-              />
-              Refresh
-            </Button>
-          </div>
-
-          <search>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-1">
-                <Label htmlFor={filterDateId} className="text-[11px] text-slate-500">
-                  Filter Travel Date
-                </Label>
-                <div className="flex items-center gap-1.5">
-                  <Input
-                    id={filterDateId}
-                    type="date"
-                    value={filterDate}
-                    onChange={(e) => setFilterDate(e.target.value)}
-                    className="h-8 text-xs"
-                  />
-                  {filterDate && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 px-2 text-xs"
-                      onClick={() => setFilterDate('')}
-                    >
-                      All
-                    </Button>
+      {/* Clean Trips Surface */}
+      <div className={cn(SURFACE_CARD_CLASS, 'overflow-hidden')}>
+        <search>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 px-6 py-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg bg-zinc-100/90 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setFilterDate('')}
+                  className={cn(
+                    'h-7 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-all',
+                    filterDate === ''
+                      ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-zinc-600 hover:text-zinc-950',
                   )}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor={filterRouteIdField} className="text-[11px] text-slate-500">
-                  Filter Route
-                </Label>
-                <Select
-                  id={filterRouteIdField}
-                  value={filterRouteId}
-                  onChange={(e) => setFilterRouteId(e.target.value)}
-                  className="h-8 text-xs"
                 >
-                  <option value="ALL">All Routes</option>
-                  {routes.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor={filterStatusId} className="text-[11px] text-slate-500">
-                  Filter Status
-                </Label>
-                <Select
-                  id={filterStatusId}
-                  value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value)}
-                  className="h-8 text-xs"
-                >
-                  <option value="ALL">All Statuses</option>
-                  {TRIP_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="flex items-end gap-1.5 sm:col-span-2">
-                <Button
+                  All
+                </button>
+                <button
                   type="button"
-                  variant={filterDate === defaultTravelDate ? 'default' : 'outline'}
-                  size="sm"
-                  className="h-8 text-xs"
                   onClick={() => setFilterDate(defaultTravelDate)}
+                  className={cn(
+                    'h-7 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-all',
+                    filterDate === defaultTravelDate
+                      ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-zinc-600 hover:text-zinc-950',
+                  )}
                 >
-                  <Search className="size-3" aria-hidden="true" />
-                  Today ({defaultTravelDate})
-                </Button>
-                <Button
+                  Today
+                </button>
+                <button
                   type="button"
-                  variant={filterDate === addDaysIso(defaultTravelDate, 1) ? 'default' : 'outline'}
-                  size="sm"
-                  className="h-8 text-xs"
                   onClick={() => setFilterDate(addDaysIso(defaultTravelDate, 1))}
+                  className={cn(
+                    'h-7 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-all',
+                    filterDate === addDaysIso(defaultTravelDate, 1)
+                      ? 'bg-white text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-zinc-600 hover:text-zinc-950',
+                  )}
                 >
                   Tomorrow
-                </Button>
-                {!isDefaultFilter && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs"
-                    onClick={() => {
-                      setFilterDate('');
-                      setFilterStatus('ALL');
-                      setFilterRouteId('ALL');
-                    }}
-                  >
-                    Reset
-                  </Button>
-                )}
+                </button>
+              </div>
+
+              <label htmlFor={filterDateId} className="visually-hidden">
+                Filter by date
+              </label>
+              <Input
+                id={filterDateId}
+                type="date"
+                value={filterDate}
+                onChange={(e) => setFilterDate(e.target.value)}
+                className="h-8 w-36 text-xs"
+              />
+
+              <label htmlFor={filterRouteIdField} className="visually-hidden">
+                Filter by route
+              </label>
+              <Select
+                id={filterRouteIdField}
+                value={filterRouteId}
+                onChange={(e) => setFilterRouteId(e.target.value)}
+                className="h-8 w-44 text-xs"
+              >
+                <option value="ALL">All Routes</option>
+                {routes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {formatRouteDisplay(r.name)}
+                  </option>
+                ))}
+              </Select>
+
+              <label htmlFor={filterStatusId} className="visually-hidden">
+                Filter by status
+              </label>
+              <Select
+                id={filterStatusId}
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="h-8 w-32 text-xs"
+              >
+                <option value="ALL">All Statuses</option>
+                {TRIP_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {formatTripStatusLabel(st)}
+                  </option>
+                ))}
+              </Select>
+
+              {!isDefaultFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterDate('');
+                    setFilterStatus('ALL');
+                    setFilterRouteId('ALL');
+                  }}
+                  className="cursor-pointer px-2 text-xs font-medium text-zinc-500 underline hover:text-zinc-950"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            <span className="text-xs text-zinc-400 tabular-nums">
+              {trips.length} trip{trips.length === 1 ? '' : 's'}
+            </span>
+          </div>
+        </search>
+
+        {trips.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="text-sm font-medium text-zinc-950">No trips scheduled</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Schedule a departure or adjust your filters above.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <caption className="visually-hidden">
+                Scheduled trips with occupancy and counter sales links
+              </caption>
+              <thead className="border-b border-zinc-100 text-zinc-500">
+                <tr>
+                  <th scope="col" className="px-6 py-3.5 font-medium">
+                    Date
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Route
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Bus &amp; Driver
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Occupancy
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-medium">
+                    Status
+                  </th>
+                  <th scope="col" className="px-6 py-3.5 text-right font-medium">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {trips.map((trip) => {
+                  const occupancyPct =
+                    trip.totalSeats > 0
+                      ? Math.min(
+                          100,
+                          Math.round((trip.bookedSeatsCount / trip.totalSeats) * 100),
+                        )
+                      : 0;
+                  const cityPair = formatCityPair(
+                    trip.originCity,
+                    trip.destinationCity,
+                  );
+                  const showRouteSubtitle = hasDistinctRouteSubtitle(
+                    trip.routeName,
+                    trip.originCity,
+                    trip.destinationCity,
+                  );
+
+                  return (
+                    <tr
+                      key={trip.id}
+                      className="transition-colors hover:bg-zinc-50/70"
+                    >
+                      <td className="px-6 py-4 align-middle font-medium text-zinc-950 tabular-nums">
+                        {formatDisplayDate(trip.travelDate, defaultTravelDate)}
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <p className="font-semibold tracking-[-0.01em] text-zinc-950">
+                          {cityPair}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                          {showRouteSubtitle
+                            ? `${formatRouteDisplay(trip.routeName)} · ${toDisplayTitle(trip.coachLayoutName)}`
+                            : toDisplayTitle(trip.coachLayoutName)}
+                        </p>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <span className={IDENTIFIER_TAG_CLASS}>
+                          {formatBusPlate(trip.busNumber)}
+                        </span>
+                        <p className="mt-1 text-[11px] text-zinc-500">
+                          {toDisplayTitle(trip.driverName)} ·{' '}
+                          <span className="tabular-nums">{trip.driverPhone}</span>
+                        </p>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <div className="w-32 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="font-semibold text-zinc-950">
+                              {trip.bookedSeatsCount} / {trip.totalSeats}
+                            </span>
+                            <span className="text-zinc-400">{occupancyPct}%</span>
+                          </div>
+                          <div
+                            className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100"
+                            aria-hidden="true"
+                          >
+                            <div
+                              className={cn(
+                                'h-full rounded-full transition-all',
+                                occupancyPct >= 90
+                                  ? 'bg-rose-500'
+                                  : occupancyPct >= 50
+                                    ? 'bg-zinc-950'
+                                    : 'bg-emerald-600',
+                              )}
+                              style={{ width: `${occupancyPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 align-middle">
+                        <Badge dot variant={getStatusBadgeVariant(trip.status)}>
+                          {formatTripStatusLabel(trip.status)}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-4 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditDialog(trip)}
+                            aria-label={`Edit trip ${formatBusPlate(trip.busNumber)}`}
+                          >
+                            <Edit3 className="size-3.5" aria-hidden="true" />
+                            Edit
+                          </Button>
+                          <Button asChild variant="ghost" size="sm">
+                            <Link href={`/crew/trips/${trip.id}`}>Chart</Link>
+                          </Button>
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/dashboard/trips/${trip.id}/pos`}>
+                              Open POS
+                              <ExternalLink className="size-3" aria-hidden="true" />
+                            </Link>
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Progressive Disclosure: Schedule Trip Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={scheduleDrawerOpen}
+        title="Schedule Trip"
+        subtitle="Create a single departure or bulk-schedule 7 consecutive days."
+        onClose={() => setScheduleDrawerOpen(false)}
+      >
+        {activeRoutes.length === 0 ? (
+          <div className="space-y-4 text-xs text-zinc-600">
+            <p>
+              No active routes with at least 2 stops found for {operatorName}. Create
+              and activate a route first.
+            </p>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/dashboard/routes">Go to Routes →</Link>
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={handleScheduleSingle} className="space-y-5">
+            <div className="space-y-1.5">
+              <Label htmlFor={routeFieldId}>Route</Label>
+              <Select
+                id={routeFieldId}
+                name="routeId"
+                value={routeId}
+                onChange={(e) => setRouteId(e.target.value)}
+                required
+              >
+                {activeRoutes.map((route) => (
+                  <option key={route.id} value={route.id}>
+                    {formatRouteDisplay(route.name)} ({route.coachTotalSeats} seats)
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor={dateFieldId}>Travel Date</Label>
+                <Input
+                  id={dateFieldId}
+                  name="travelDate"
+                  type="date"
+                  value={travelDate}
+                  onChange={(e) => setTravelDate(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor={statusFieldId}>Status</Label>
+                <Select
+                  id={statusFieldId}
+                  name="status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as TripStatus)}
+                >
+                  {TRIP_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {formatTripStatusLabel(st)}
+                    </option>
+                  ))}
+                </Select>
               </div>
             </div>
-          </search>
-        </CardHeader>
 
-        <CardContent className="p-0">
-          {trips.length === 0 ? (
-            <div className="px-5 py-12 text-center text-xs text-slate-500">
-              No trips match the active filters for{' '}
-              <strong className="text-slate-800">{operatorName}</strong>. Schedule a trip
-              above or adjust your date/status filter.
+            <div className="space-y-1.5">
+              <Label htmlFor={busFieldId}>Bus Number</Label>
+              <Input
+                id={busFieldId}
+                name="busNumber"
+                value={busNumber}
+                onChange={(e) => setBusNumber(e.target.value.toUpperCase())}
+                placeholder="KA-01-F-9988"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                required
+              />
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <caption className="visually-hidden">
-                  Scheduled trips with live occupancy and POS dispatch links
-                </caption>
-                <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                  <tr>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Travel Date
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Route &amp; Corridor
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Coach
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Bus &amp; Crew
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Live Occupancy
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 font-semibold">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {trips.map((trip) => {
-                    const occupancyPct =
-                      trip.totalSeats > 0
-                        ? Math.min(
-                            100,
-                            Math.round((trip.bookedSeatsCount / trip.totalSeats) * 100),
-                          )
-                        : 0;
 
-                    return (
-                      <tr key={trip.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 align-middle">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-semibold text-slate-900">
-                              {trip.travelDate}
-                            </span>
-                            {trip.isWeekend && (
-                              <Badge variant="locked" className="px-1.5 py-0 text-[10px]">
-                                WKND
-                              </Badge>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <p className="font-semibold text-slate-900">{trip.routeName}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {trip.originCity} → {trip.destinationCity} ({trip.stopCount} stops)
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 align-middle text-slate-700">
-                          <p className="font-medium text-slate-900">{trip.coachLayoutName}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {trip.coachBusType} · {trip.totalSeats} seats
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <p className="font-mono font-semibold text-slate-900">
-                            {trip.busNumber}
-                          </p>
-                          <p className="text-[11px] text-slate-600">
-                            {trip.driverName} · {trip.driverPhone}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <div className="min-w-36 space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900">
-                                <Users className="size-3 text-slate-500" aria-hidden="true" />
-                                {trip.bookedSeatsCount} / {trip.totalSeats} booked
-                              </span>
-                              <span className="font-mono text-slate-500">
-                                {occupancyPct}%
-                              </span>
-                            </div>
-                            <div
-                              className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200"
-                              aria-hidden="true"
-                            >
-                              <div
-                                className={cn(
-                                  'h-full transition-all',
-                                  occupancyPct >= 90
-                                    ? 'bg-rose-600'
-                                    : occupancyPct >= 50
-                                      ? 'bg-slate-900'
-                                      : 'bg-emerald-600',
-                                )}
-                                style={{ width: `${occupancyPct}%` }}
-                              />
-                            </div>
-                            {(trip.activeLocksCount > 0 ||
-                              trip.activePassengerCount > trip.bookedSeatsCount) && (
-                              <p className="text-[10px] text-slate-500">
-                                {trip.activePassengerCount > trip.bookedSeatsCount
-                                  ? `${trip.activePassengerCount} segment pax`
-                                  : ''}
-                                {trip.activePassengerCount > trip.bookedSeatsCount &&
-                                trip.activeLocksCount > 0
-                                  ? ' · '
-                                  : ''}
-                                {trip.activeLocksCount > 0
-                                  ? `${trip.activeLocksCount} held`
-                                  : ''}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 align-middle">
-                          <Badge variant={getStatusBadgeVariant(trip.status)}>
-                            {trip.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right align-middle">
-                          <div className="inline-flex items-center gap-1.5">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-[11px]"
-                              onClick={() => openEditDialog(trip)}
-                              aria-label={`Edit trip ${trip.busNumber} on ${trip.travelDate}`}
-                            >
-                              <Edit3 className="size-3" aria-hidden="true" />
-                              Edit
-                            </Button>
-                            <Button
-                              asChild
-                              variant="outline"
-                              size="sm"
-                              className="h-7 px-2 text-[11px]"
-                            >
-                              <Link href={`/crew/trips/${trip.id}`}>
-                                Chart
-                              </Link>
-                            </Button>
-                            <Button
-                              asChild
-                              size="sm"
-                              variant={
-                                trip.status === 'SCHEDULED' ? 'default' : 'outline'
-                              }
-                              className="h-7 px-2.5 text-[11px]"
-                            >
-                              <Link href={`/dashboard/trips/${trip.id}/pos`}>
-                                Open POS
-                                <ExternalLink className="size-3" aria-hidden="true" />
-                              </Link>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor={driverNameFieldId}>Driver Name</Label>
+                <Input
+                  id={driverNameFieldId}
+                  name="driverName"
+                  value={driverName}
+                  onChange={(e) => setDriverName(e.target.value)}
+                  placeholder="Ramesh Kumar"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor={driverPhoneFieldId}>Driver Phone</Label>
+                <Input
+                  id={driverPhoneFieldId}
+                  name="driverPhone"
+                  type="tel"
+                  inputMode="tel"
+                  value={driverPhone}
+                  onChange={(e) => setDriverPhone(e.target.value)}
+                  placeholder="9880011223"
+                  required
+                />
+              </div>
             </div>
-          )}
-        </CardContent>
-      </Card>
+
+            {selectedRoute && selectedRoute.configuredFarePairs === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <span>This route has no fares configured yet.</span>
+                <Link
+                  href={`/dashboard/routes/${selectedRoute.id}/fares`}
+                  className="font-semibold underline"
+                >
+                  Set Fares →
+                </Link>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 border-t border-zinc-100 pt-5 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isMutating}
+                onClick={handleBulkSchedule7Days}
+              >
+                <CalendarRange className="size-3.5" aria-hidden="true" />
+                {bulkScheduleMutation.isPending ? 'Scheduling...' : 'Schedule 7 Days'}
+              </Button>
+              <Button type="submit" disabled={isMutating}>
+                <CalendarPlus className="size-3.5" aria-hidden="true" />
+                {scheduleSingleMutation.isPending ? 'Scheduling...' : 'Schedule Trip'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </SlideOverDrawer>
 
       {/* Edit Trip Modal */}
       <dialog
         ref={editDialogRef}
+        closedby="any"
         aria-labelledby="edit-trip-dialog-title"
-        className="m-auto w-full max-w-md rounded-lg border border-slate-200 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/35"
+        className="m-auto w-full max-w-md rounded-2xl border border-black/[0.08] bg-white p-0 text-zinc-950 shadow-2xl backdrop:bg-zinc-950/30"
         onClose={() => setEditingTrip(null)}
       >
         <form onSubmit={handleEditSubmit}>
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-            <h1 id="edit-trip-dialog-title" className="text-sm font-semibold">
-              Update Trip Dispatch Details
+          <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+            <h1
+              id="edit-trip-dialog-title"
+              className="text-sm font-semibold tracking-[-0.02em]"
+            >
+              Edit Trip Details
             </h1>
             <button
               type="button"
               onClick={() => editDialogRef.current?.close()}
-              className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
               aria-label="Close dialog"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="space-y-3.5 px-5 py-4 text-xs">
+          <div className="space-y-4 px-6 py-5 text-xs">
             {editingTrip && (
-              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">
-                <p className="font-semibold text-slate-900">{editingTrip.routeName}</p>
-                <p className="font-mono text-[11px]">Date: {editingTrip.travelDate}</p>
+              <div className="rounded-xl bg-zinc-50 px-3.5 py-2.5 text-zinc-600">
+                <p className="font-semibold text-zinc-950">
+                  {formatCityPair(
+                    editingTrip.originCity,
+                    editingTrip.destinationCity,
+                  )}
+                </p>
+                <p className="mt-0.5 text-[11px] tabular-nums">
+                  {formatDisplayDate(editingTrip.travelDate, defaultTravelDate)}
+                </p>
               </div>
             )}
 
@@ -975,7 +913,7 @@ export function TripScheduler({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor={editStatusId}>Trip Status</Label>
+              <Label htmlFor={editStatusId}>Status</Label>
               <Select
                 id={editStatusId}
                 value={editStatus}
@@ -983,17 +921,17 @@ export function TripScheduler({
               >
                 {TRIP_STATUSES.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {formatTripStatusLabel(st)}
                   </option>
                 ))}
               </Select>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-6 py-3.5">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => editDialogRef.current?.close()}
             >

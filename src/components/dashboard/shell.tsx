@@ -3,176 +3,161 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  BriefcaseBusiness,
   Bus,
   ClipboardCheck,
-  FileSpreadsheet,
   Globe,
-  Grid3X3,
+  LayoutGrid,
   Menu,
   Route,
-  ShieldCheck,
   Ticket,
-  Wallet,
+  Users,
   X,
 } from 'lucide-react';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   {
     href: '/dashboard/layouts',
-    label: 'Coach Layouts',
-    description: '2D Deck & Seat Map',
-    icon: Grid3X3,
+    label: 'Layouts',
+    icon: LayoutGrid,
     matchPrefix: '/dashboard/layouts',
   },
   {
     href: '/dashboard/routes',
-    label: 'Routes & Stops',
-    description: 'Stations & Fare Matrix',
+    label: 'Routes',
     icon: Route,
     matchPrefix: '/dashboard/routes',
   },
   {
     href: '/dashboard/trips',
-    label: 'Trips & Dispatch',
-    description: 'Scheduler & Counter POS',
+    label: 'Trips',
     icon: Bus,
     matchPrefix: '/dashboard/trips',
   },
   {
     href: '/dashboard/bookings',
-    label: 'Bookings & Refunds',
-    description: 'PNR Search, Cancel & Shift',
+    label: 'Bookings',
     icon: Ticket,
     matchPrefix: '/dashboard/bookings',
   },
   {
     href: '/dashboard/agents',
-    label: 'B2B Agents & Wallets',
-    description: 'Credit Limits & Ledgers',
-    icon: Wallet,
+    label: 'Agents',
+    icon: Users,
     matchPrefix: '/dashboard/agents',
   },
   {
     href: '/dashboard/gds',
-    label: 'GDS & D2C Storefront',
-    description: 'API Keys & White-Label',
+    label: 'GDS',
     icon: Globe,
     matchPrefix: '/dashboard/gds',
   },
 ] as const;
 
-const PORTAL_ITEMS = [
-  {
-    href: '/agent/book',
-    label: 'Agent Booking Portal',
-    description: 'B2B Seat Map & Net Fare',
-    icon: BriefcaseBusiness,
-  },
-  {
-    href: '/agent/ledger',
-    label: 'Agent Self-Statement',
-    description: 'Wallet, Credit & CSV',
-    icon: FileSpreadsheet,
-  },
+const APP_ITEMS = [
   {
     href: '/crew',
-    label: 'Crew Boarding App',
-    description: 'Mobile Trip Chart',
+    label: 'Crew App',
     icon: ClipboardCheck,
   },
 ] as const;
 
-export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
-  const pathname = usePathname();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
-  // Close transient mobile drawer when Activity hides or route switches
-  useLayoutEffect(() => {
-    return () => setDrawerOpen(false);
-  }, [pathname]);
-
-  const navContent = (
-    <ul className="space-y-1">
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const active =
-          pathname === item.href || pathname.startsWith(`${item.matchPrefix}/`);
-
-        return (
-          <li key={item.href}>
-            <Link
-              href={item.href}
-              prefetch={false}
-              onClick={() => setDrawerOpen(false)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'group flex items-center gap-2.5 rounded-md border px-3 py-2 text-xs transition-colors',
-                active
-                  ? 'border-slate-900 bg-slate-900 text-white shadow-2xs'
-                  : 'border-transparent text-slate-700 hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900',
-              )}
-            >
-              <Icon
-                className={cn(
-                  'size-4 shrink-0',
-                  active ? 'text-white' : 'text-slate-500 group-hover:text-slate-900',
-                )}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold">{item.label}</span>
-                <span
-                  className={cn(
-                    'block truncate text-[11px]',
-                    active ? 'text-slate-300' : 'text-slate-500',
-                  )}
-                >
-                  {item.description}
-                </span>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-
-  const portalNavContent = (
-    <div className="mt-5 border-t border-slate-200 pt-4">
-      <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Role Portals
-      </p>
-      <ul className="space-y-1">
-        {PORTAL_ITEMS.map((item) => {
+function SidebarNavList({
+  pathname,
+  onNavigate,
+}: {
+  pathname: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <ul className="space-y-0.5">
+        {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
+          const active =
+            pathname === item.href || pathname.startsWith(`${item.matchPrefix}/`);
+
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 prefetch={false}
-                onClick={() => setDrawerOpen(false)}
-                className="group flex items-center gap-2.5 rounded-md border border-transparent px-3 py-2 text-xs text-slate-700 transition-colors hover:border-slate-200 hover:bg-slate-100 hover:text-slate-900"
+                onClick={onNavigate}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'group flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors',
+                  active
+                    ? 'bg-zinc-100 font-semibold text-zinc-950'
+                    : 'font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950',
+                )}
               >
                 <Icon
-                  className="size-4 shrink-0 text-slate-500 group-hover:text-slate-900"
+                  className={cn(
+                    'size-4 shrink-0',
+                    active
+                      ? 'text-zinc-950'
+                      : 'text-zinc-400 group-hover:text-zinc-700',
+                  )}
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{item.label}</span>
-                  <span className="block truncate text-[11px] text-slate-500">
-                    {item.description}
-                  </span>
-                </span>
+                <span className="truncate">{item.label}</span>
               </Link>
             </li>
           );
         })}
       </ul>
+
+      <div className="border-t border-zinc-100 pt-3">
+        <ul className="space-y-0.5">
+          {APP_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  prefetch={false}
+                  onClick={onNavigate}
+                  className="group flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-950"
+                >
+                  <Icon
+                    className="size-4 shrink-0 text-zinc-400 group-hover:text-zinc-700"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
+}
+
+export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
+  const pathname = usePathname();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawerRef = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = drawerRef.current;
+    if (!dialog) return;
+    if (drawerOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [drawerOpen]);
+
+  // Close transient mobile drawer when Next.js <Activity> hides or route switches
+  useLayoutEffect(() => {
+    const dialog = drawerRef.current;
+    return () => {
+      dialog?.close();
+      setDrawerOpen(false);
+    };
+  }, [pathname]);
 
   if (mobile) {
     return (
@@ -180,94 +165,83 @@ export function SidebarNav({ mobile = false }: { mobile?: boolean }) {
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-black/[0.08] bg-white text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950"
           aria-expanded={drawerOpen}
           aria-label="Open navigation menu"
         >
           <Menu className="size-4" aria-hidden="true" />
-          <span>Menu</span>
         </button>
 
-        {drawerOpen && (
-          <div className="fixed inset-0 z-50 flex">
-            <div
-              className="fixed inset-0 bg-slate-950/30"
-              onClick={() => setDrawerOpen(false)}
-              aria-hidden="true"
-            />
-            <nav
-              aria-label="Mobile workspace navigation"
-              className="relative z-10 flex w-64 flex-col border-r border-slate-200 bg-white p-4 shadow-lg"
-            >
-              <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-xs font-bold tracking-wider text-white">
-                    BO
-                  </span>
-                  <span className="text-sm font-semibold text-slate-900">BusOS</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                  aria-label="Close navigation menu"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </button>
-              </div>
-              {navContent}
-              {portalNavContent}
-            </nav>
-          </div>
-        )}
+        <dialog
+          ref={drawerRef}
+          aria-label="Workspace navigation"
+          onClose={() => setDrawerOpen(false)}
+          onClick={(e) => {
+            if (e.target === drawerRef.current) setDrawerOpen(false);
+          }}
+          className="m-0 h-dvh max-h-dvh w-60 border-r border-black/[0.08] bg-white p-0 text-zinc-950 shadow-xl backdrop:bg-zinc-950/25"
+        >
+          <nav aria-label="Mobile workspace navigation" className="flex h-full flex-col p-4">
+            <div className="mb-4 flex items-center justify-between border-b border-zinc-100 pb-3">
+              <Link
+                href="/"
+                onClick={() => setDrawerOpen(false)}
+                className="flex items-center gap-2 text-zinc-950"
+              >
+                <span className="inline-flex size-6 items-center justify-center rounded-md bg-zinc-950 text-[10px] font-bold tracking-wider text-white">
+                  B
+                </span>
+                <span className="text-sm font-semibold tracking-[-0.02em]">BusOS</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-950"
+                aria-label="Close navigation menu"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <SidebarNavList
+                pathname={pathname}
+                onNavigate={() => setDrawerOpen(false)}
+              />
+            </div>
+          </nav>
+        </dialog>
       </div>
     );
   }
 
   return (
     <nav aria-label="Primary workspace" className="flex-1 px-3 py-4">
-      <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Operations
-      </p>
-      {navContent}
-      {portalNavContent}
+      <SidebarNavList pathname={pathname} />
     </nav>
   );
 }
 
 export function SidebarStaticFallback() {
   return (
-    <div className="flex-1 px-3 py-4">
-      <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-        Operations
-      </p>
-      <div className="space-y-1.5">
-        <div className="h-11 rounded-md bg-slate-100" />
-        <div className="h-11 rounded-md bg-slate-100" />
-        <div className="h-11 rounded-md bg-slate-100" />
-        <div className="h-11 rounded-md bg-slate-100" />
-      </div>
+    <div className="flex-1 space-y-1.5 px-3 py-4">
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
+      <div className="h-9 rounded-lg bg-zinc-100/80" />
     </div>
   );
 }
 
 export function SidebarFooter() {
   return (
-    <div className="border-t border-slate-200 p-3">
-      <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-800">
-          <ShieldCheck className="size-3.5 text-emerald-700" aria-hidden="true" />
-          <span>PostgreSQL RLS Active</span>
-        </div>
-        <p className="mt-0.5 text-[11px] text-slate-500">
-          Phase 5 · D2C Storefront &amp; GDS v1
-        </p>
-      </div>
+    <div className="border-t border-zinc-100 px-4 py-3">
       <Link
         href="/"
-        className="mt-2 block px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-900"
+        className="block rounded-md px-2 py-1.5 text-xs font-medium text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-950"
       >
-        ← System Architecture Overview
+        ← All Portals
       </Link>
     </div>
   );

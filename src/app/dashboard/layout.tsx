@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { OperatorTopBarControls } from '@/components/dashboard/operator-topbar';
 import {
@@ -21,12 +22,12 @@ async function ActiveTenantBarContent() {
   }
 
   return (
-    <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
-      <span className="font-medium text-slate-800">
+    <div className="flex min-w-0 flex-1 items-center justify-between">
+      <span className="truncate text-sm font-semibold tracking-[-0.02em] text-zinc-950">
         {session.status === 'no_operators'
-          ? 'No Operator Tenant Initialized'
+          ? 'Setup Required'
           : session.status === 'db_unconfigured'
-            ? 'DATABASE_URL Unconfigured'
+            ? 'Database Not Configured'
             : session.status === 'unauthenticated'
               ? 'Sign-In Required'
               : 'Database Unavailable'}
@@ -41,28 +42,23 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="flex min-h-screen bg-[#FAFAFA] text-zinc-950">
       <a
         href="#main-content"
-        className="visually-hidden fixed top-3 left-3 z-50 rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow"
+        className="visually-hidden fixed top-3 left-3 z-50 rounded-lg bg-zinc-950 px-3 py-2 text-xs font-semibold text-white shadow"
       >
         Skip to main content
       </a>
 
-      {/* Persistent Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col border-r border-slate-200 bg-white">
-        <div className="flex h-14 items-center gap-2.5 border-b border-slate-200 px-4">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-xs font-bold tracking-wider text-white">
-            BO
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold tracking-tight text-slate-900">
-              BusOS
-            </p>
-            <p className="truncate text-[11px] text-slate-500">
-              Operator Control Plane
-            </p>
-          </div>
+      {/* Clean 220px Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-[220px] lg:shrink-0 lg:flex-col border-r border-zinc-200/80 bg-white">
+        <div className="flex h-14 items-center px-5">
+          <Link href="/" className="flex items-center gap-2.5 text-zinc-950">
+            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-zinc-950 text-xs font-bold tracking-wider text-white shadow-xs">
+              B
+            </span>
+            <span className="text-sm font-semibold tracking-[-0.02em]">BusOS</span>
+          </Link>
         </div>
 
         <Suspense fallback={<SidebarStaticFallback />}>
@@ -74,32 +70,26 @@ export default function DashboardLayout({
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6">
-          <div className="flex items-center gap-3">
-            <Suspense fallback={<div className="h-8 w-16 rounded-md bg-slate-100 lg:hidden" />}>
-              <SidebarNav mobile />
-            </Suspense>
-            <div className="flex items-center gap-2 lg:hidden">
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-slate-900 text-[10px] font-bold text-white">
-                BO
-              </span>
-              <span className="text-sm font-semibold text-slate-900">BusOS</span>
-            </div>
-            <span className="hidden text-xs font-medium text-slate-500 lg:inline">
-              Multi-Tenant Fleet, Route &amp; Fare Operations
-            </span>
-          </div>
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200/80 bg-white/95 px-4 backdrop-blur-md sm:px-6">
+          <Suspense
+            fallback={<div className="size-9 rounded-lg bg-zinc-100 lg:hidden" />}
+          >
+            <SidebarNav mobile />
+          </Suspense>
 
           <Suspense
             fallback={
-              <div className="h-8 w-48 animate-pulse rounded-md border border-slate-200 bg-slate-100" />
+              <div className="flex flex-1 items-center justify-between">
+                <div className="h-4 w-36 animate-pulse rounded bg-zinc-100" />
+                <div className="h-8 w-44 animate-pulse rounded-lg bg-zinc-100" />
+              </div>
             }
           >
             <ActiveTenantBarContent />
           </Suspense>
         </header>
 
-        <main id="main-content" className="min-w-0 flex-1 p-4 sm:p-6">
+        <main id="main-content" className="min-w-0 flex-1 p-6">
           {children}
         </main>
       </div>
